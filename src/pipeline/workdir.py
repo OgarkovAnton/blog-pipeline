@@ -176,7 +176,9 @@ class RunDir:
             raise ConfigError(f"путь вне каталога прогона: {normalized}") from exc
 
     def resolve(self, rel_path: str) -> Path:
-        return (self.root / rel_path).resolve()
+        """Logical path inside the run (symlinks of ``inputs/`` are not followed)."""
+        candidate = Path(rel_path)
+        return candidate if candidate.is_absolute() else self.root / candidate
 
     def log_path(self, stage: str) -> Path:
         return self.root / "logs" / f"{stage}.log"

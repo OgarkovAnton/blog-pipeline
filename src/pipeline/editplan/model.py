@@ -127,11 +127,11 @@ def _validate_segment(segment: Any, track_kind: str, path: str) -> dict[str, Any
             raise PlanError(f"{path}.effects: ожидался список")
         if not isinstance(transitions, list):
             raise PlanError(f"{path}.transitions: ожидался список")
-        result["effects"] = [
+        result["effects"] = list(effects)
+        result["transitions"] = [
             _validate_transition(item, f"{path}.transitions[{i}]")
             for i, item in enumerate(transitions)
         ]
-        result["effects"] = list(effects)
     extra = {key: value for key, value in segment.items() if key not in result}
     result.update(extra)
     return result
@@ -140,11 +140,14 @@ def _validate_segment(segment: Any, track_kind: str, path: str) -> dict[str, Any
 def _validate_transition(item: Any, path: str) -> dict[str, Any]:
     if not isinstance(item, dict):
         raise PlanError(f"{path}: ожидался объект перехода")
-    return {
+    result: dict[str, Any] = {
         "at": _number(item.get("at"), f"{path}.at", minimum=0.0),
         "kind": str(item.get("kind", "dissolve")),
         "duration": _number(item.get("duration", 0.3), f"{path}.duration", minimum=0.0),
     }
+    extra = {key: value for key, value in item.items() if key not in result}
+    result.update(extra)
+    return result
 
 
 def _validate_caption(item: Any, index: int) -> dict[str, Any]:

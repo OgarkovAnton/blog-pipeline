@@ -75,6 +75,21 @@ examples/       # примеры конфигов и behaviour-файлов
 - нет TTS/lip-sync-моделей → P2 собирает видео с заглушкой (тишина/статичный портрет)
   и предупреждает; `pipeline doctor` показывает, что установить.
 
+### Сквозная проверка
+
+```bash
+scripts/demo_pipeline.sh                 # P0 edit + P1 clip + P2 avatar на синтетических исходниках
+scripts/demo_pipeline.sh /tmp/demo --kind edit   # только один пайплайн
+```
+
+Демо генерирует тестовые медиа (ffmpeg), прогоняет три пайплайна с `--target mp4`
+и печатает отчёт по этапам. Без LLM-ключа, TTS/lip-sync-моделей и `pycapcut`
+прогон завершается кодом `3` (предупреждения о деградации) — это ожидаемо.
+
+Артефакт `export_capcut` — указатель `export/capcut_draft.json` на проект внутри
+`CAPCUT_DRAFT_DIR` (сам draft лежит вне `work/<run>/`, см. `docker/specs`… нет — см.
+`docs/specs/capcut-editing.md` §6).
+
 ### Тесты и линтеры
 
 ```bash
