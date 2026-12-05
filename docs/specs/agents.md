@@ -25,8 +25,8 @@
    `ask_user`): неясности эскалируются лиду, лид решает — уточнить у пользователя или
    зафиксировать допущение.
 4. **Least privilege:** субагенту — только инструменты его специальности (таблица §4).
-5. **Модели фиксированы политикой** (§6): лиды и ревью/анализ — `deepseek-v4-pro`, исполнение —
-   `deepseek-v4.1-flash`; эскалация — только вручную.
+5. **Модели фиксированы политикой** (§5): все роли — `deepseek-v4.1-flash` (переопределение
+   проекта 2026-12-06: `deepseek-v4-pro` не используется); эскалация — только вручную.
 6. **Общее ядро** (`shared.md`) меняется только по согласованию с пользователем, с обновлением
    `shared.md` и уведомлением остальных лидов.
 7. **Финал работы — worktree-merge** одним вызовом `scripts/worktree_finish.sh` (§7.2);
@@ -36,10 +36,10 @@
 
 | Preset | Зона | Пайплайн | Модель сессии | Доменные субагенты | Спека |
 |---|---|---|---|---|---|
-| `blog-edit-lead` | монтаж записанного видео, CapCut-адаптер, регенерация, конвертация FCPXML | P0 / `edit` | `deepseek-v4-pro` | media, transcript, face, montage, capcut, dev, qa, reviewer, analyst | `pipelines/video-editing.md` |
-| `blog-music-lead` | сведение аудио, карта битов, клип под бит | P1 / `clip` | `deepseek-v4-pro` | media, transcript, audio, beat, montage, face (опц.), capcut (опц.), dev, qa, reviewer, analyst | `pipelines/music-clip.md` |
-| `blog-avatar-lead` | TTS, lip-sync, композитинг сцены; roadmap мультфильмов | P2 / `avatar` | `deepseek-v4-pro` | media, transcript, tts, lipsync, scene, face, dev, qa, reviewer, analyst | `pipelines/ai-avatar.md` |
-| `blog-dev-studio` | код и структура проекта: CLI `pipeline`, shared core, раскладка репозитория, тесты, тулинг | все (сквозной) | `deepseek-v4-pro` | dev, qa, reviewer, analyst | `shared.md` §3–§8, `bootstrap.md` |
+| `blog-edit-lead` | монтаж записанного видео, CapCut-адаптер, регенерация, конвертация FCPXML | P0 / `edit` | `deepseek-v4.1-flash` | media, transcript, face, montage, capcut, dev, qa, reviewer, analyst | `pipelines/video-editing.md` |
+| `blog-music-lead` | сведение аудио, карта битов, клип под бит | P1 / `clip` | `deepseek-v4.1-flash` | media, transcript, audio, beat, montage, face (опц.), capcut (опц.), dev, qa, reviewer, analyst | `pipelines/music-clip.md` |
+| `blog-avatar-lead` | TTS, lip-sync, композитинг сцены; roadmap мультфильмов | P2 / `avatar` | `deepseek-v4.1-flash` | media, transcript, tts, lipsync, scene, face, dev, qa, reviewer, analyst | `pipelines/ai-avatar.md` |
+| `blog-dev-studio` | код и структура проекта: CLI `pipeline`, shared core, раскладка репозитория, тесты, тулинг | все (сквозной) | `deepseek-v4.1-flash` | dev, qa, reviewer, analyst | `shared.md` §3–§8, `bootstrap.md` |
 
 **Что делает лид (общее для всех):**
 - держит DoD пайплайна из спеки; планирует этапы, декомпозирует на задачи субагентам;
@@ -64,7 +64,7 @@
   core (`blog-edit-lead`, §9.2).
 - **Делегирует:** `blog-dev` (код и структура), `blog-qa` (прогон), `blog-reviewer` (ревью),
   `blog-analyst` (спека/DoD). Пишет код сам только когда задача не делится.
-- **Сессия:** `deepseek-v4-pro`, worktree-поток обязателен (§7.2), финал —
+- **Сессия:** `deepseek-v4.1-flash`, worktree-поток обязателен (§7.2), финал —
   `scripts/worktree_finish.sh`.
 - **Персона:** `dsh-presets/generate_presets.py` (`P_DEV_STUDIO`).
 
@@ -139,21 +139,25 @@
 
 | Роль | Модель (provider: opencode-go) | Обоснование |
 |---|---|---|
-| `blog-edit-lead`, `blog-music-lead`, `blog-avatar-lead`, `blog-dev-studio` | `deepseek-v4-pro` | планирование, приёмка, интеграция; качество важнее объёма |
-| `blog-reviewer`, `blog-analyst` | `deepseek-v4-pro` | пропущенный баг/риск дороже |
+| `blog-edit-lead`, `blog-music-lead`, `blog-avatar-lead`, `blog-dev-studio` | `deepseek-v4.1-flash` | переопределение проекта 2026-12-06: планирование и приёмка на flash |
+| `blog-reviewer`, `blog-analyst` | `deepseek-v4.1-flash` | единая модель проекта; ревью/анализ — короткие сессии |
 | `blog-media`, `blog-transcript`, `blog-face`, `blog-montage`, `blog-capcut`, `blog-audio`, `blog-beat`, `blog-tts`, `blog-lipsync`, `blog-scene`, `blog-dev`, `blog-qa` | `deepseek-v4.1-flash` | исполнение; тяжёлая работа — в локальных движках, не в LLM |
 | эскалация (вручную) | `qwen3.8-max` | заведомо тяжёлая задача, ≤ 2 сессий/мес, только с согласия пользователя |
+
+`deepseek-v4-pro` не назначается ни одной роли (решение пользователя 2026-12-06). Маршрут
+остаётся в профиле (`subagent-model-selection-settings`) для разовых ручных переключений, но
+пресеты и персоны его не используют.
 
 Правила:
 - **Модель субагента передаётся явно** (`provider: opencode-go`, `model: …`): иначе хост возьмёт
   дефолт профиля (`deepseek-v4.1-flash`) — для ревью/анализа это ошибка.
 - Маршруты моделей включены в профиле (`subagent-model-selection-settings`, §7.1) — проверено
   2026-12-05; после изменения настроек нужна **новая** top-level сессия.
-- На `deepseek-v4-pro` не переключать preset/effort внутри сессии — новая сессия.
+- Модель/effort внутри сессии не переключать — маршруты и дефолт читаются при старте, нужна новая сессия.
 - Тяжёлые сессии не запускать **09:00–13:00 и 04:00–07:00 МСК** (×2 allowance у deepseek).
 - Бюджет-ориентир: лид ≈ 1 сессия на задачу (0.88 % allowance), субагент-flash ≈ 0.03 %;
   3 лида при 12 задачах/мес ≈ 10.6 % + исполнение ≈ 0.5 % — в пределах политики.
-- Не запускать три лида параллельно «на всякий случай»: каждая сессия v4-pro — расход.
+- Не запускать три лида параллельно «на всякий случай»: каждая сессия — расход allowance.
 
 ## 6. Делегирование
 
@@ -207,8 +211,8 @@
    worktree протухнет после его удаления, installer это блокирует (`--allow-worktree-link` —
    осознанное исключение).
 4. **Модельные маршруты** (`subagent-model-selection-settings`) включены в профиле:
-   `deepseek-v4-pro`, `deepseek-v4.1-flash`, `qwen3.8-max`, `gpt-6-luna`; installer добавляет
-   недостающие.
+   `deepseek-v4.1-flash` (все роли), `qwen3.8-max` (эскалация), `deepseek-v4-pro` и
+   `gpt-6-luna` — технический резерв, пресетами не используются; installer добавляет недостающие.
 5. **Каталоги:** `.agents/worktrees/` (`.gitignore` — `*`).
 6. **Установка/проверка:** `scripts/install_presets.sh` (идемпотентно), `scripts/check_env.sh`,
    `docs/specs/bootstrap.md` — процедура с нуля.
@@ -253,13 +257,12 @@
                 Не путай runtime-этапы (ingest, transcribe, ...) с DSH-агентами: этапы — CLI-модули
                 пайплайна, DSH-агенты — роли разработки.
 
-                Модельная политика (docs/agent-model-policy.md):
-                - твоя сессия — deepseek-v4-pro; исполнение — deepseek-v4.1-flash;
-                - при делегировании ВСЕГДА передавай provider: opencode-go и model явно: flash —
-                  доменным субагентам, v4-pro — blog-reviewer/blog-analyst;
+                Модельная политика (репозиторий Spamer, docs/agent-model-policy.md; переопределение
+                проекта 2026-12-06: deepseek-v4-pro не используется):
+                - все роли — и ты, и blog-reviewer/blog-analyst — идут на deepseek-v4.1-flash;
+                - при делегировании ВСЕГДА передавай provider: opencode-go и model: deepseek-v4.1-flash;
                 - qwen3.8-max — только эскалация по прямому согласию пользователя, ≤ 2 сессий в месяц;
                 - в первом ответе сессии одной строкой укажи preset и модель; несоответствие — предупреди;
-                - не переключай preset/effort внутри сессии на v4-pro;
                 - тяжёлые сессии не запускай 09:00-13:00 и 04:00-07:00 МСК (×2 allowance).
 
                 Работа в отдельном worktree (обязательно):
@@ -436,7 +439,7 @@ scripts/check_env.sh                       # окружение + установ
 
 - `list_subagent_models` в сессии лида показывает маршруты `opencode-go`; в журнале —
   событие `agent-preset/selected` с нужным id;
-- первый ответ сессии с пресетом лида содержит preset и модель (ожидается `deepseek-v4-pro`);
+- первый ответ сессии с пресетом лида содержит preset и модель (ожидается `deepseek-v4.1-flash`);
 - `subagent`-список лида содержит только свои `allowedAgentPresets` (§6.1);
 - smoke: лид ставит субагенту `blog-qa` задачу «прогнать acceptance-сценарий P0»;
 - smoke-кода: `blog-dev-studio` создаёт worktree, правит файл, финал — `scripts/worktree_finish.sh`.
@@ -450,7 +453,7 @@ scripts/check_env.sh                       # окружение + установ
       и соответствует §5.
 - [ ] Сессия лида и `blog-dev-studio` стартует в worktree; финал — `scripts/worktree_finish.sh`
       (exit 0); WIP и конфликт обрабатываются по §7.2.
-- [ ] `blog-reviewer` и `blog-analyst` идут на `deepseek-v4-pro`, остальные — flash.
+- [ ] Все роли идут на `deepseek-v4.1-flash`; `deepseek-v4-pro` не используется (2026-12-06).
 - [ ] Лид эскалирует неясности пользователю, а не угадывает; вопросы субагентов не уходят
       пользователю напрямую.
 - [ ] Связка «лид + субагенты» закрывает DoD соответствующего пайплайна на тестовом наборе.
@@ -461,19 +464,22 @@ scripts/check_env.sh                       # окружение + установ
    субагенты `blog-media` … `blog-analyst`.
 2. **Владелец shared core — лид P0** (`blog-edit-lead`): изменения по спеке, с уведомлением
    остальных лидов.
-3. **`blog-analyst` — субагент** (v4-pro, по запросу лида): уточняет спеку/DoD/риски, пишет
+3. **`blog-analyst` — субагент** (flash, по запросу лида): уточняет спеку/DoD/риски, пишет
    только `docs/`; вопросы пользователю не задаёт — возвращает их лиду.
 4. **Лимита шагов у субагента нет**: одна задача = один этап/одна проверка; расширение объёма
    решает лид.
 5. **Командная доска `tool-agent-team` не используется**: плоский граф «лид → субагенты».
 6. **`present` — только у лида**: отчёты приёмки и артефакты публикует лид, субагенты — файлами.
 7. **Агент для правки кода и структуры — два пресета** (запрос пользователя 2026-12-05):
-   `blog-dev-studio` (топ-уровень, K1, v4-pro: правки по прямому запросу пользователя) и
-   `blog-dev` (субагент, K2, flash: исполнение внутри задач лида/студии). Один пресет не
+   `blog-dev-studio` (топ-уровень, K1: правки по прямому запросу пользователя) и
+   `blog-dev` (субагент, K2: исполнение внутри задач лида/студии). Один пресет не
    подходил: топ-уровню нужны `ask_user`/worktree/`present`, субагенту они запрещены §1.3.
 8. **Пресеты — генерируемый bundle**: `generate_presets.py` → `cordis.patch.yml`;
    установка — `scripts/install_presets.sh` (идемпотентно), проверка —
    `validate_presets.mjs` + `scripts/check_env.sh`. Процедура с нуля — `docs/specs/bootstrap.md`.
+9. **`deepseek-v4-pro` → `deepseek-v4.1-flash`** (решение пользователя 2026-12-06): все роли,
+   включая лидов, студию, ревьюера и аналитика, идут на flash. Маршрут v4-pro в профиле
+   оставлен как технический резерв, пресетами не используется.
 
 ## 10. Связанные документы
 

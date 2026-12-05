@@ -161,7 +161,8 @@ export PIPELINE_WORK="./work"
 1. Установить DSH desktop (DMG) и запустить один раз: создаётся профиль
    `~/.dsh/profiles/desktop` (`package.json`, `cordis.patch.yml`, `cordis.yml`).
 2. В Settings → Account задать ключ провайдера `opencode-go`; проверить, что модели
-   `deepseek-v4-pro`, `deepseek-v4.1-flash`, `qwen3.8-max`, `gpt-6-luna` доступны.
+   `deepseek-v4-pro`, `deepseek-v4.1-flash`, `qwen3.8-max`, `gpt-6-luna` доступны (роли
+   проекта используют `deepseek-v4.1-flash`, §7.2).
 3. Профиль правится **только** через `cordis.patch.yml` (патч-слой поверх bundles).
 
 ### 7.2 Маршруты моделей для субагентов
@@ -178,12 +179,15 @@ export PIPELINE_WORK="./work"
       - provider: opencode-go
         model: qwen3.8-max          # только эскалация, по согласию пользователя
       - provider: opencode-go
-        model: deepseek-v4-pro      # лиды, reviewer, analyst
+        model: deepseek-v4-pro      # технический резерв, ролям не назначается (2026-12-06)
       - provider: opencode-go
-        model: deepseek-v4.1-flash  # исполнение
+        model: deepseek-v4.1-flash  # все роли проекта (лиды, студия, субагенты)
       - provider: opencode-go
-        model: gpt-6-luna        # fallback при лимитах; ролям не назначается
+        model: gpt-6-luna           # fallback при лимитах; ролям не назначается
 ```
+
+Все роли, включая лидов и ревью/анализ, идут на `deepseek-v4.1-flash` (решение 2026-12-06).
+`deepseek-v4-pro` остаётся в списке маршрутов для разовых ручных переключений.
 
 После изменения настроек нужна **новая** top-level сессия: маршруты читаются при старте.
 
@@ -223,16 +227,16 @@ scripts/install_presets.sh
 
 | Группа | Пресеты | Набор | Модель |
 |---|---|---|---|
-| Лиды | `blog-edit-lead`, `blog-music-lead`, `blog-avatar-lead` | K1 | `deepseek-v4-pro` |
-| Студия | `blog-dev-studio` | K1 | `deepseek-v4-pro` |
+| Лиды | `blog-edit-lead`, `blog-music-lead`, `blog-avatar-lead` | K1 | `deepseek-v4.1-flash` |
+| Студия | `blog-dev-studio` | K1 | `deepseek-v4.1-flash` |
 | Доменные субагенты | `blog-media`, `blog-transcript`, `blog-face`, `blog-montage`, `blog-capcut`, `blog-audio`, `blog-beat`, `blog-tts`, `blog-lipsync`, `blog-scene`, `blog-dev`, `blog-qa` | K2 (scene — K2-minus-web) | `deepseek-v4.1-flash` |
-| Ревью/анализ | `blog-reviewer`, `blog-analyst` | K2-minus-jobs | `deepseek-v4-pro` |
+| Ревью/анализ | `blog-reviewer`, `blog-analyst` | K2-minus-jobs | `deepseek-v4.1-flash` |
 
 Проверка после перезапуска:
 
 1. в списке пресетов GUI — 18 пресетов `blog-*`;
 2. новая сессия с `blog-edit-lead`: первый ответ содержит preset и модель, модель —
-   `deepseek-v4-pro` (если flash — предупреждение, см. §11);
+   `deepseek-v4.1-flash` (если другая — предупреждение, см. §11);
 3. `list_subagent_models` в сессии лида показывает маршруты `opencode-go`;
 4. `subagent`-список лида содержит только его `allowedAgentPresets` (agents.md §6.1);
 5. smoke-делегирование: лид ставит `blog-qa` задачу «прогнать acceptance-сценарий P0»
@@ -291,7 +295,7 @@ scripts/install_presets.sh                    # идемпотентно, из �
 | DSH не стартует после установки | неверное имя плагина/структура патча | `node dsh-presets/validate_presets.mjs`; убрать bundle, перезапустить, разбирать diff |
 | `link:`-зависимость не резолвится | профиль и репозиторий на разных дисках/правах, `pnpm install` не выполнен | `pnpm install --force` в профиле (крайняя мера: пересоздаёт lockfile профиля); проверить путь в `package.json` |
 | Пресеты пропали после удаления worktree | `install_presets.sh` запускали из worktree — link указывает на удалённый каталог | `scripts/install_presets.sh` из основного checkout, перезапуск DSH |
-| Сессия лида на `deepseek-v4.1-flash` | пресет выбран, но модель не переключена (дефолт профиля) | переключить модель в сессии лида на `deepseek-v4-pro`; политика — agents.md §5 |
+| Сессия лида на `deepseek-v4-pro` или другой модели | ручной выбор модели в сессии | политика проекта (2026-12-06) — все роли на `deepseek-v4.1-flash`; переключить в новой сессии |
 | `list_subagent_models` пуст | нет `subagent-model-selection-settings` / сессия старая | installer, затем **новая** сессия |
 | `subagent` падает «preset not allowed» | `allowedAgentPresets` лида не содержит роль | agents.md §6.1, перегенерировать пресеты |
 | `worktree_finish.sh` exit 3 | конфликт merge, скрипт сделал `merge --abort` | показать конфликт пользователю, решать вручную; worktree и ветку не удалять |
@@ -306,7 +310,7 @@ scripts/install_presets.sh                    # идемпотентно, из �
 - [ ] `node dsh-presets/validate_presets.mjs` — OK, 18 пресетов (3 лида, студия, 14 субагентов).
 - [ ] `python3 dsh-presets/generate_presets.py --check` — патч соответствует генератору.
 - [ ] `scripts/install_presets.sh --check` — exit 0 (профиль настроен).
-- [ ] После перезапуска DSH в GUI доступны 18 пресетов; лид стартует на `deepseek-v4-pro`.
+- [ ] После перезапуска DSH в GUI доступны 18 пресетов; лид стартует на `deepseek-v4.1-flash`.
 - [ ] Smoke-делегирование `blog-qa` из сессии лида проходит (субагент на flash, отчёт с вердиктом).
 - [ ] Smoke-кода `blog-dev-studio`: worktree → правка → `scripts/worktree_finish.sh` exit 0.
 - [ ] `clip doctor` — все ✓; `ffmpeg` фильтры `loudnorm`/`sidechaincompress` доступны.
