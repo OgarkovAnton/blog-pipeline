@@ -1,8 +1,8 @@
 # Спек: монтаж видео с финалом в CapCut
 
 > Статус: черновик, ждёт согласования.
-> Ветка: `task-capcut-editing-spec`.
-> Дополняет `docs/specs/video-audio-pipeline.md` (формат P0) и `docs/specs/agents.md`.
+> Ветка: `split-3-pipelines` (документ выделен в приложение пайплайна 1).
+> Дополняет `docs/specs/pipelines/video-editing.md` (пайплайн 1, P0) и `docs/specs/shared.md` (ядро).
 
 ## 1. Цель и модель работы
 
@@ -176,7 +176,7 @@ pipeline regen --from work/edit_plan.json --target capcut --capcut-version 9.5
 pipeline convert --from project.fcpxml --to capcut --profile 9.5
 ```
 
-## 7. Агенты (дополнение к `agents.md`)
+## 7. Этапы CapCut-адаптера (дополнение к `pipelines/video-editing.md`)
 
 | Агент | Обязанности | Движок |
 |-------|-------------|--------|
@@ -224,6 +224,7 @@ pipeline convert --from project.fcpxml --to capcut --profile 9.5
 
 ## 11. Связанные документы
 
-- `docs/specs/video-audio-pipeline.md` — общая спека (P0/P1/P2).
-- `docs/specs/agents.md` — контракт агентов.
+- `docs/specs/video-audio-pipeline.md` — индекс линейки (P0/P1/P2).
+- `docs/specs/pipelines/video-editing.md` — спека пайплайна 1.
+- `docs/specs/shared.md` — контракт этапов, `edit_plan`, окружение.
 - `docs/specs/environment.md` — окружение (whisper-модель, софт).

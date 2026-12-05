@@ -1,6 +1,6 @@
 # Спек: окружение, плагины и софт
 
-> Статус: черновик. Дополняет `video-audio-pipeline.md` и `agents.md`.
+> Статус: черновик. Дополняет `docs/specs/shared.md` и спеки пайплайнов.
 
 ## 1. Текущее состояние машины (проверено, установка выполнена)
 
@@ -50,15 +50,19 @@ pip install mediapipe opencv-python lxml
 > `pycapcut` — основной генератор draft; `draftseam` — fallback для патча существующих проектов и `check`-валидации.
 > `draftseam` требует Python 3.12+; системный Python 3.13.3 подходит.
 
-### 2.2 Рекомендуется (для P1)
+### 2.2 Для P1 — сведение и биты
 ```bash
-brew install scenedetect   # python: pip install scenedetect[opencv]
+pip install librosa soundfile      # BPM/onset/beat tracking, анализ уровней
+pip install "scenedetect[opencv]"  # отбор шотов/сцен для клипа
+brew install aubio                 # (опция) CLI aubioonset/aubiotrack как кросс-проверка
 ```
 
-### 2.3 P2 — аватар (позже, тяжёлое)
-- TTS-движок: **выбрать** (Piper / Coqui XTTS / Silero).
-- Анимация губ: **выбрать** (SadTalker / Wav2Lip / EchoMimic), проверить лицензии.
-- Возможен отдельный Python-venv для ML-этапов (PyTorch, torchaudio).
+### 2.3 Для P2 — аватар и мультфильмы (позже, тяжёлое)
+- Отдельный venv для ML (`.venv-ml`), `pip install torch torchaudio` (MPS на Apple Silicon).
+- TTS: **выбрать** (Piper / Coqui XTTS v2 / Silero); Piper — бинарь, XTTS — pip-пакет.
+- Lip-sync: **выбрать** (Wav2Lip / SadTalker / EchoMimic / LivePortrait); проверить лицензии и
+  работу на M-серии (MPS/CPU), зафиксировать в `docs/specs/pipelines/ai-avatar.md`.
+- Для мультфильмов (3.2): модели генерации сцен/персонажей — отдельное решение, вне MVP.
 
 ## 3. Проверка окружения (Definition of Done для этого документа)
 
@@ -69,6 +73,9 @@ brew install scenedetect   # python: pip install scenedetect[opencv]
 - [ ] `MAKEMYCLIP_WHISPER_MODEL` задан, модель скачана полностью.
 - [ ] `python -c "import pycapcut"` работает в venv.
 - [ ] `DEEPSEEK_API_KEY` задан (для LLM-этапов; P0 работает без него).
+- [ ] `ffmpeg -filters | grep -E "loudnorm|sidechaincompress|acrossfade"` — фильтры P0/P1 доступны.
+- [ ] `python -c "import librosa"` работает (P1).
+- [ ] TTS/lip-sync-движки установлены и отвечают на smoke-запросе (P2, после выбора).
 
 ## 4. Переменные окружения
 
@@ -78,6 +85,9 @@ brew install scenedetect   # python: pip install scenedetect[opencv]
 | `PIPELINE_WORK` | рабочая директория артефактов (по умолч. `./work`) | нет |
 | `MAKEMYCLIP_WHISPER_MODEL` | путь к ggml-модели whisper | **да** для транскрипции/субтитров |
 | `CAPCUT_DRAFT_DIR` | каталог проектов CapCut | да для экспорта в CapCut |
+| `TTS_ENGINE` | выбранный TTS-движок (`piper`/`xtts`/`silero`) | для P2 |
+| `LIPSYNC_MODEL` | выбранная lip-sync-модель (`wav2lip`/`sadtalker`/`echomimic`) | для P2 |
+| `AUDIO_TARGET_LUFS` | целевая громкость микса (по умолчанию `-14`) | нет |
 
 Переменные заданы в `~/.zshrc` и `~/.zprofile`:
 ```bash
@@ -110,4 +120,4 @@ export MAKEMYCLIP_WHISPER_MODEL="$HOME/.cache/whisper/ggml-large-v3.bin"
 
 Прочее:
 - Каталог проектов CapCut на этой машине (`CAPCUT_DRAFT_DIR`) — уточнить фактический путь.
-- TTS и lip-sync модели для P2 (решится при планировании P2).
+- TTS и lip-sync модели для P2 — см. `docs/specs/pipelines/ai-avatar.md` §9 (блокируют P2).
