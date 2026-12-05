@@ -102,7 +102,8 @@
 
 ## 8. Зависимости и софт
 
-Полный список и команды установки — `docs/specs/environment.md`. Кратко:
+Полный список и команды установки — `docs/specs/environment.md`; процедура с нуля
+(софт + профиль DSH + все агенты) — `docs/specs/bootstrap.md`. Кратко:
 
 - `ffmpeg`/`ffprobe` 9.1 — установлено;
 - `@makemyclip/editor` 0.6.2 (бинарь `clip`) — установлено;

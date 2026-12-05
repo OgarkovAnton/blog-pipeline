@@ -1,0 +1,17 @@
+{
+  "name": "@blog-pipeline/dsh-agent-presets",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Agent presets (roles) for the blog pipeline project: 3 pipeline leads, a code/structure studio and 14 domain subagents.",
+  "scripts": {
+    "generate": "python3 generate_presets.py",
+    "check": "python3 generate_presets.py --check && node validate_presets.mjs",
+    "validate": "node validate_presets.mjs"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
+}

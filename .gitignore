@@ -1,0 +1,14 @@
+# Артефакты прогонов пайплайна и локальные окружения (spec: docs/specs/shared.md §4)
+work/
+.venv/
+.venv-ml/
+
+# Python
+__pycache__/
+*.pyc
+
+# macOS
+.DS_Store
+
+# Worktree сессий DSH (внутри репозитория, см. docs/specs/bootstrap.md §3)
+.agents/worktrees/
