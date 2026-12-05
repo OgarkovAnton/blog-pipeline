@@ -87,8 +87,8 @@ scripts/demo_pipeline.sh /tmp/demo --kind edit   # только один пай�
 прогон завершается кодом `3` (предупреждения о деградации) — это ожидаемо.
 
 Артефакт `export_capcut` — указатель `export/capcut_draft.json` на проект внутри
-`CAPCUT_DRAFT_DIR` (сам draft лежит вне `work/<run>/`, см. `docker/specs`… нет — см.
-`docs/specs/capcut-editing.md` §6).
+`CAPCUT_DRAFT_DIR`: сам draft обязан лежать в каталоге CapCut (вне `work/<run>/`),
+а указатель остаётся внутри прогона (`docs/specs/capcut-editing.md` §6).
 
 ### Тесты и линтеры
 
