@@ -14,7 +14,7 @@
 | ffmpeg / ffprobe | **установлен** | 9.1 |
 | makemyclip | **установлен** | `@makemyclip/editor@0.6.2`, бинарь `clip` в `/opt/homebrew/bin/clip` |
 | whisper.cpp (`whisper-cli`) | установлен (зависимость makemyclip) | `/opt/homebrew/bin/whisper-cli` |
-| whisper-модель | **НЕ скачана** | см. §6, открытый вопрос |
+| whisper-модель | **скачивается** (`ggml-large-v3`) | `~/.cache/whisper/ggml-large-v3.bin` |
 
 ## 2. Выполненные команды установки (итог)
 
@@ -76,4 +76,8 @@ brew install scenedetect   # python: pip install scenedetect[opencv]
 
 Источник: https://huggingface.co/ggerganov/whisper.cpp
 
-**Нужно решение пользователя**: какую модель качать и задавать в `MAKEMYCLIP_WHISPER_MODEL`.
+**Решено**: модель `ggml-large-v3` (~3 ГБ). Скачивается фоном в `~/.cache/whisper/ggml-large-v3.bin` (лог `~/.cache/whisper/download.log`), докачка через `curl -C -`.
+Переменная задана в `~/.zshrc` и `~/.zprofile`:
+```bash
+export MAKEMYCLIP_WHISPER_MODEL="$HOME/.cache/whisper/ggml-large-v3.bin"
+```
