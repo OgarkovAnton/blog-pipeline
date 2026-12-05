@@ -14,13 +14,16 @@
 | ffmpeg / ffprobe | **установлен** | 9.1 |
 | makemyclip | **установлен** | `@makemyclip/editor@0.6.2`, бинарь `clip` в `/opt/homebrew/bin/clip` |
 | whisper.cpp (`whisper-cli`) | установлен (зависимость makemyclip) | `/opt/homebrew/bin/whisper-cli` |
-| whisper-модель | **скачивается** (`ggml-large-v3`) | `~/.cache/whisper/ggml-large-v3.bin` |
+| whisper-модель | **скачивается** (`ggml-large-v3`, 1.3 ГБ из ~3 ГБ) | `~/.cache/whisper/ggml-large-v3.bin` |
+| `pycapcut` | **не установлен** (ставится в venv, §2.1) | 0.0.4 |
+| `draftseam` | **не установлен** (fallback) | MIT, Python 3.12+ |
 
-## 2. Выполненные команды установки (итог)
+## 2. Команды установки
 
+### 2.0 Выполнено
 ```bash
-brew install ffmpeg        # ffmpeg/ffprobe 9.1
-brew install pnpm          # pnpm 12.26.0
+brew install ffmpeg                 # ffmpeg/ffprobe 9.1
+brew install pnpm                   # pnpm 12.26.0
 npm install -g @makemyclip/editor   # бинарь clip
 ```
 
@@ -29,55 +32,82 @@ npm install -g @makemyclip/editor   # бинарь clip
 - ✓ whisper.cpp `whisper-cli` установлен.
 - ! Whisper-модель не задана → транскрипция/нарезка по транскрипту/субтитры выключены, пока не задать `MAKEMYCLIP_WHISPER_MODEL`.
 
-### 2.1 Рекомендуется (для P1)
+### 2.1 Для P0 — экспорт в CapCut (Python, отдельный venv)
+
+```bash
+python3 -m venv .venv && source .venv/bin/activate
+
+# Генерация draft-проектов CapCut с нуля
+pip install pycapcut==0.0.4        # GuanYixuan/pyCapCut; валидирован на CapCut 8.2.0 / 9.5.0.4050
+
+# (опционально) инспекция/патч существующих draft + check-валидация
+pip install -e git+https://github.com/SuperMarioYL/draftseam.git#egg=draftseam
+
+# лёгкая детекция одного лица (линия глаз) + парсинг FCPXML
+pip install mediapipe opencv-python lxml
+```
+
+> `pycapcut` — основной генератор draft; `draftseam` — fallback для патча существующих проектов и `check`-валидации.
+> `draftseam` требует Python 3.12+; системный Python 3.13.3 подходит.
+
+### 2.2 Рекомендуется (для P1)
 ```bash
 brew install scenedetect   # python: pip install scenedetect[opencv]
 ```
 
 ### 2.3 P2 — аватар (позже, тяжёлое)
-- whisper.cpp — модель для транскрипции (может поставляться makemyclip или отдельно).
 - TTS-движок: **выбрать** (Piper / Coqui XTTS / Silero).
 - Анимация губ: **выбрать** (SadTalker / Wav2Lip / EchoMimic), проверить лицензии.
-- Возможен Python-venv для ML-этапов (PyTorch, torchaudio).
+- Возможен отдельный Python-venv для ML-этапов (PyTorch, torchaudio).
 
 ## 3. Проверка окружения (Definition of Done для этого документа)
 
 - [ ] `ffmpeg -version` и `ffprobe -version` работают.
-- [ ] `clip --version` (или `npx -y @makemyclip/editor doctor`) проходит самопроверку.
-- [ ] `pnpm -v` работает (если приняли pnpm).
+- [ ] `clip doctor` проходит самопроверку.
+- [ ] `pnpm -v` работает.
 - [ ] `python3 --version` и `node --version` доступны агентам.
-- [ ] `DEEPSEEK_API_KEY` задан в env (для LLM-этапов; P0 работает без него).
+- [ ] `MAKEMYCLIP_WHISPER_MODEL` задан, модель скачана полностью.
+- [ ] `python -c "import pycapcut"` работает в venv.
+- [ ] `DEEPSEEK_API_KEY` задан (для LLM-этапов; P0 работает без него).
 
 ## 4. Переменные окружения
 
 | Переменная | Назначение | Обязательна |
-|------------|-----------|-------------|
-| `DEEPSEEK_API_KEY` | LLM-агенты (DeepSeek) | только P2 / планирование |
+|-----------|-----------|-------------|
+| `DEEPSEEK_API_KEY` | LLM-агенты (duplicate_pick, планирование) | для LLM-этапов |
 | `PIPELINE_WORK` | рабочая директория артефактов (по умолч. `./work`) | нет |
-| `WHISPER_MODEL` | модель whisper (`small/medium/large-v3`) | нет (дефолт) |
-| `MAKEMYCLIP_WHISPER_MODEL` | путь к ggml-модели whisper для makemyclip | **да** для транскрипции/субтитров |
+| `MAKEMYCLIP_WHISPER_MODEL` | путь к ggml-модели whisper | **да** для транскрипции/субтитров |
+| `CAPCUT_DRAFT_DIR` | каталог проектов CapCut | да для экспорта в CapCut |
 
-## 5. Открытые вопросы
+Переменные заданы в `~/.zshrc` и `~/.zprofile`:
+```bash
+export MAKEMYCLIP_WHISPER_MODEL="$HOME/.cache/whisper/ggml-large-v3.bin"
+```
 
-- Куда ставить whisper.cpp: как часть makemyclip или отдельный бинарь? → **решено: используется bundled `whisper-cli` из makemyclip**.
-- Какие TTS и lip-sync модели (решится при планировании P2)?
+Типичный путь каталога проектов CapCut на macOS:
+`~/Movies/CapCut/User Data/Projects/com.lveditor.draft` (уточнить на машине пользователя).
 
-## 6. Следующий шаг: whisper-модель (блокирует транскрипцию)
+## 5. Скачивание whisper-модели (в процессе)
 
-Транскрипция, нарезка по транскрипту и субтитры требуют ggml-модель whisper.
-Для **русской речи** нужна мультиязычная модель (не `base.en`). Кандидаты:
+Модель: `ggml-large-v3` (~3 ГБ), источник https://huggingface.co/ggerganov/whisper.cpp
 
-| Модель | Размер | RU-качество | Примечание |
-|--------|--------|-------------|------------|
-| `ggml-base` | ~142 МБ | базовое | быстрая, слабая точность RU |
-| `ggml-small` | ~466 МБ | среднее | разумный баланс на Mac |
-| `ggml-medium` | ~1.5 ГБ | хорошее | медленнее |
-| `ggml-large-v3` | ~3 ГБ | лучшее | тяжёлая |
+```bash
+# запущено в фоне с докачкой
+curl -sS -L --fail -C - -o ~/.cache/whisper/ggml-large-v3.bin \
+  "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3.bin"
+```
+- Лог: `~/.cache/whisper/download.log`
+- Докачка: `curl -C -` (при обрыве просто перезапустить ту же команду).
+- Проверка готовности: файл должен быть ~2.95 ГБ; затем `clip doctor` должен показать все ✓.
 
-Источник: https://huggingface.co/ggerganov/whisper.cpp
+## 6. Открытые вопросы
 
-**Решено**: модель `ggml-large-v3` (~3 ГБ). Скачивается фоном в `~/.cache/whisper/ggml-large-v3.bin` (лог `~/.cache/whisper/download.log`), докачка через `curl -C -`.
+**Whisper-модель — решено**: `ggml-large-v3` (~3 ГБ). Скачивается фоном в `~/.cache/whisper/ggml-large-v3.bin` (лог `~/.cache/whisper/download.log`), докачка через `curl -C -`.
 Переменная задана в `~/.zshrc` и `~/.zprofile`:
 ```bash
 export MAKEMYCLIP_WHISPER_MODEL="$HOME/.cache/whisper/ggml-large-v3.bin"
 ```
+
+Прочее:
+- Каталог проектов CapCut на этой машине (`CAPCUT_DRAFT_DIR`) — уточнить фактический путь.
+- TTS и lip-sync модели для P2 (решится при планировании P2).
