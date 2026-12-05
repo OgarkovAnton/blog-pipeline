@@ -1,8 +1,9 @@
-# Спек: DSH-агенты — 3 лида и доменные субагенты
+# Спек: DSH-агенты — 3 лида, студия и доменные субагенты
 
-> Статус: **черновик; развилки закрыты (2026-12-05), ждёт приёмки лида**
+> Статус: **реализовано 2026-12-05**: пакет `dsh-presets/` (18 пресетов), установка и
+> проверка — `docs/specs/bootstrap.md`.
 > Дата: 2026-12-05
-> Роль документа: постановка для лида. Код и пресеты не меняет: применение — задача лида.
+> Роль документа: постановка + описание реализованного состава агентов.
 > Дополняет: `docs/specs/shared.md`, `docs/specs/pipelines/*.md`.
 
 ## 0. Две сущности «агент» — не путать
@@ -31,13 +32,14 @@
 7. **Финал работы — worktree-merge** одним вызовом `scripts/worktree_finish.sh` (§7.2);
    субагенты коммитов не делают — только лид.
 
-## 2. Три основных агента (лиды)
+## 2. Основные агенты: три лида и студия
 
 | Preset | Зона | Пайплайн | Модель сессии | Доменные субагенты | Спека |
 |---|---|---|---|---|---|
-| `blog-edit-lead` | монтаж записанного видео, CapCut-адаптер, регенерация, конвертация FCPXML | P0 / `edit` | `deepseek-v4-pro` | media, transcript, face, montage, capcut, qa, reviewer, analyst | `pipelines/video-editing.md` |
-| `blog-music-lead` | сведение аудио, карта битов, клип под бит | P1 / `clip` | `deepseek-v4-pro` | media, transcript, audio, beat, montage, face (опц.), qa, reviewer, analyst | `pipelines/music-clip.md` |
-| `blog-avatar-lead` | TTS, lip-sync, композитинг сцены; roadmap мультфильмов | P2 / `avatar` | `deepseek-v4-pro` | media, transcript, tts, lipsync, scene, face, qa, reviewer, analyst | `pipelines/ai-avatar.md` |
+| `blog-edit-lead` | монтаж записанного видео, CapCut-адаптер, регенерация, конвертация FCPXML | P0 / `edit` | `deepseek-v4-pro` | media, transcript, face, montage, capcut, dev, qa, reviewer, analyst | `pipelines/video-editing.md` |
+| `blog-music-lead` | сведение аудио, карта битов, клип под бит | P1 / `clip` | `deepseek-v4-pro` | media, transcript, audio, beat, montage, face (опц.), capcut (опц.), dev, qa, reviewer, analyst | `pipelines/music-clip.md` |
+| `blog-avatar-lead` | TTS, lip-sync, композитинг сцены; roadmap мультфильмов | P2 / `avatar` | `deepseek-v4-pro` | media, transcript, tts, lipsync, scene, face, dev, qa, reviewer, analyst | `pipelines/ai-avatar.md` |
+| `blog-dev-studio` | код и структура проекта: CLI `pipeline`, shared core, раскладка репозитория, тесты, тулинг | все (сквозной) | `deepseek-v4-pro` | dev, qa, reviewer, analyst | `shared.md` §3–§8, `bootstrap.md` |
 
 **Что делает лид (общее для всех):**
 - держит DoD пайплайна из спеки; планирует этапы, декомпозирует на задачи субагентам;
@@ -49,6 +51,22 @@
 
 **Чего лид не делает:** не пишет весь код сам (делегирует), не правит чужие пайплайны, не
 пушит в `main` в обход merge.
+
+### 2.1 Студия кода и структуры (`blog-dev-studio`)
+
+Отдельный топ-уровневый агент для **правки кода и структуры проекта** (запрос пользователя
+2026-12-05): то, что не принадлежит ни одному пайплайну, но нужно всем.
+
+- **Зона:** CLI `pipeline` и подкоманды, раскладка `work/<run-id>/`, контракт этапа, YAML-схемы
+  и валидация, каркас репозитория (каталоги, pyproject, lint/test-тулинг), рефакторинг.
+- **Не зона:** продуктовые правила монтажа/сведения/аватара — их задают спеки пайплайнов и
+  доменные агенты; общий контракт меняется через спеку и с согласованием владельца shared
+  core (`blog-edit-lead`, §9.2).
+- **Делегирует:** `blog-dev` (код и структура), `blog-qa` (прогон), `blog-reviewer` (ревью),
+  `blog-analyst` (спека/DoD). Пишет код сам только когда задача не делится.
+- **Сессия:** `deepseek-v4-pro`, worktree-поток обязателен (§7.2), финал —
+  `scripts/worktree_finish.sh`.
+- **Персона:** `dsh-presets/generate_presets.py` (`P_DEV_STUDIO`).
 
 ## 3. Доменные субагенты
 
@@ -64,6 +82,7 @@
 | `blog-tts` | синтез речи | выбор TTS-движка, голоса RU, просодия/паузы/ударения, `script.json` | P2 |
 | `blog-lipsync` | lip-sync | инференс моделей на M-серии (MPS/CPU), QC губ и стабильности лица | P2 |
 | `blog-scene` | композитинг | фон, crop/scale, зум/пан, сцены; в 3.2 — шоты мультфильма | P2 |
+| `blog-dev` | код и структура | модули CLI `pipeline`, контракт этапа, каркас репозитория, тесты, рефакторинг; продуктовые правила не решает | все |
 | `blog-qa` | приёмка | acceptance-прогон, проверка артефактов/метрик/DoD, отчёт с вердиктом | все |
 | `blog-reviewer` | ревью | diff, JSON-контракты, риски, лицензии моделей; чек-лист перед merge | все |
 | `blog-analyst` | анализ | уточнение спеки/DoD/рисков по запросу лида; пишет только `docs/` | все (по запросу) |
@@ -73,7 +92,9 @@
 - `blog-montage` **не трогает экспортёры** — это `blog-capcut`/`export_mp4`;
 - `blog-audio` **не детектирует биты** — это `blog-beat`;
 - `blog-tts` **не делает lip-sync** — это `blog-lipsync`;
-- `blog-qa` **не правит код** — вердикт и задачи возвращает лиду.
+- `blog-qa` **не правит код** — вердикт и задачи возвращает лиду;
+- `blog-dev` **не решает продуктовые правила** (что и где резать, как сводить) — он реализует
+  контракт и структуру по задаче лида/студии.
 
 ## 4. Инструменты субагентов
 
@@ -81,9 +102,9 @@
 
 | Класс | Плагины | Кому |
 |---|---|---|
-| **K1 — лид** | persona, agent-instructions, time-context, tool-bash, tool-pwsh\*, tool-fs, tool-fs-search, tool-jobs, tool-todo, tool-ask-user, tool-web, command-goal, tool-goal, tool-schedule, delegation†, tool-present, compaction‡ | 3 лида |
-| **K2 — доменный** | persona, agent-instructions, time-context, tool-bash, tool-pwsh\*, tool-fs, tool-fs-search, tool-jobs, tool-todo, tool-web, compaction‡ | domain subagents |
-| K2-minus-jobs | K2 без `tool-jobs` (нет длинных рендеров, только проверки) | `blog-reviewer`, `blog-analyst` |
+| **K1 — лид** | persona, agent-instructions, time-context, tool-bash, tool-pwsh\*, tool-fs, tool-fs-search, tool-jobs, tool-todo, tool-ask-user, tool-web, command-goal, tool-goal, tool-schedule, delegation†, tool-present, compaction‡ | 3 лида + `blog-dev-studio` |
+| **K2 — доменный** | persona, agent-instructions, time-context, tool-bash, tool-pwsh\*, tool-fs, tool-fs-search, tool-jobs, tool-todo, tool-web, compaction‡ | domain subagents (в т.ч. `blog-dev`) |
+| K2-minus-jobs | K2 без `tool-jobs` (длинных рендеров нет: проверки, ревью, анализ) | `blog-reviewer`, `blog-analyst` |
 | K2-minus-web | K2 без `tool-web` (работа с локальными ассетами) | `blog-scene` |
 
 \* `tool-pwsh` подключается с `disabled: !!js process.platform !== 'win32'` (на macOS выключен).
@@ -101,6 +122,12 @@
 - `tool-web` — документация движков, лицензии моделей, API CapCut; нет только у `blog-scene`
   (локальные ассеты и ffmpeg).
 - `tool-todo` — многошаговые задачи этапа (иначе субагент теряет план).
+- `blog-dev` получает полный K2: пишет модули CLI и структуру, гоняет pytest/линтеры и длинные
+  проверки через `jobs`; продуктовые правила (что резать, как сводить) ему не нужны — они живут
+  в спеках доменных агентов.
+- `blog-analyst` получает `tool-fs` с записью (`docs/` — его зона по §9.3): tool-уровня
+  «только docs/» в DSH нет, ограничение держится персоной; `blog-reviewer` — read-only
+  (`write: false`, `edit: false`), потому что код он не меняет.
 - **Нет `ask_user`** — вопросы идут лиду (см. §1.3).
 - **Нет `subagent`** — субагенты не делегируют (плоский граф, лид контролирует состав).
 - **Нет `present`/`tool-office`** — артефакты и отчёты остаются файлами; публикует лид.
@@ -112,9 +139,9 @@
 
 | Роль | Модель (provider: opencode-go) | Обоснование |
 |---|---|---|
-| `blog-edit-lead`, `blog-music-lead`, `blog-avatar-lead` | `deepseek-v4-pro` | планирование, приёмка, интеграция; качество важнее объёма |
+| `blog-edit-lead`, `blog-music-lead`, `blog-avatar-lead`, `blog-dev-studio` | `deepseek-v4-pro` | планирование, приёмка, интеграция; качество важнее объёма |
 | `blog-reviewer`, `blog-analyst` | `deepseek-v4-pro` | пропущенный баг/риск дороже |
-| `blog-media`, `blog-transcript`, `blog-face`, `blog-montage`, `blog-capcut`, `blog-audio`, `blog-beat`, `blog-tts`, `blog-lipsync`, `blog-scene`, `blog-qa` | `deepseek-v4.1-flash` | исполнение; тяжёлая работа — в локальных движках, не в LLM |
+| `blog-media`, `blog-transcript`, `blog-face`, `blog-montage`, `blog-capcut`, `blog-audio`, `blog-beat`, `blog-tts`, `blog-lipsync`, `blog-scene`, `blog-dev`, `blog-qa` | `deepseek-v4.1-flash` | исполнение; тяжёлая работа — в локальных движках, не в LLM |
 | эскалация (вручную) | `qwen3.8-max` | заведомо тяжёлая задача, ≤ 2 сессий/мес, только с согласия пользователя |
 
 Правила:
@@ -144,9 +171,13 @@
 | `blog-tts` | — | — | ✔ |
 | `blog-lipsync` | — | — | ✔ |
 | `blog-scene` | — | — | ✔ |
+| `blog-dev` | ✔ | ✔ | ✔ |
 | `blog-qa` | ✔ | ✔ | ✔ |
 | `blog-reviewer` | ✔ | ✔ | ✔ |
 | `blog-analyst` | ✔ (по запросу) | ✔ (по запросу) | ✔ (по запросу) |
+
+`blog-dev-studio` → `blog-dev`, `blog-qa`, `blog-reviewer`, `blog-analyst` (зона студии —
+код и структура, не продуктовые этапы пайплайнов).
 
 ### 6.2 Правила делегирования
 
@@ -162,24 +193,30 @@
 Параллельность: субагенты могут работать параллельно, если не пересекаются по файлам; общий
 артефакт (`edit_plan`, `shared/`) в один момент времени правит только один.
 
-## 7. Пресеты: применение (задача лида)
+## 7. Пресеты: применение
 
-### 7.1 Предпосылки
+### 7.1 Предпосылки (реализовано 2026-12-05)
 
-1. **Пакет пресетов проекта.** В репозитории `blog pipeline` завести `dsh-presets/`
-   (`package.json` с `dsh.bundle.patch: ./cordis.patch.yml` и самим патчем — по образцу
-   `spamer/dsh-presets`), подключить в профиль `desktop` (`package.json` профиля: зависимость
-   `link:` + бандл в `dsh.profile.bundles`). Имя пакета — `@blog-pipeline/dsh-agent-presets`.
-2. **Worktree-скрипт.** Скопировать `scripts/worktree_finish.sh` из `spamer/scripts/` в
-   `blog pipeline/scripts/` (сейчас там `scripts/` нет): персона лида ссылается на него, а
-   `create_worktree` кладёт checkout в `.agents/worktrees/<slug>`.
-3. **Модельные маршруты** (`subagent-model-selection-settings`) уже включены в профиле:
-   `deepseek-v4-pro`, `deepseek-v4.1-flash`, `qwen3.8-max`, `gpt-6-luna`. Менять не нужно.
-4. **Каталоги:** `.agents/worktrees/` (уже есть, `.gitignore` — `*`).
+1. **Пакет пресетов проекта.** `dsh-presets/` — `package.json` (`dsh.bundle.patch:
+   ./cordis.patch.yml`), сгенерированный патч, генератор `generate_presets.py` и валидатор
+   `validate_presets.mjs`. Имя пакета — `@blog-pipeline/dsh-agent-presets`; подключён в профиль
+   `desktop` (`link:` + `dsh.profile.bundles`).
+2. **Worktree-скрипт.** `scripts/worktree_finish.sh` (копия из `spamer/scripts/`) — персона
+   лида ссылается на него; `create_worktree` кладёт checkout в `.agents/worktrees/<slug>`.
+3. **Установка — из основного checkout** (`scripts/install_presets.sh`): link на пакет внутри
+   worktree протухнет после его удаления, installer это блокирует (`--allow-worktree-link` —
+   осознанное исключение).
+4. **Модельные маршруты** (`subagent-model-selection-settings`) включены в профиле:
+   `deepseek-v4-pro`, `deepseek-v4.1-flash`, `qwen3.8-max`, `gpt-6-luna`; installer добавляет
+   недостающие.
+5. **Каталоги:** `.agents/worktrees/` (`.gitignore` — `*`).
+6. **Установка/проверка:** `scripts/install_presets.sh` (идемпотентно), `scripts/check_env.sh`,
+   `docs/specs/bootstrap.md` — процедура с нуля.
 
 ### 7.2 Пример пресета лида (референс — `blog-edit-lead`)
 
-Музыкальный и аватарный лиды отличаются только `scope`/`SPEC`/`allowedAgentPresets` (см. §2).
+Лиды и студия отличаются только `scope`/`SPEC`/`allowedAgentPresets` и дефолтным субагентом
+(`blog-media` у лидов, `blog-dev` у `blog-dev-studio`); (см. §2).
 
 ```yaml
 - insert:
@@ -203,7 +240,7 @@
                 детали адаптера — docs/specs/capcut-editing.md, общее ядро — docs/specs/shared.md.
 
                 Ты ведёшь пайплайн от прототипа до приёмки: проектируешь этапы, делегируешь доменным
-                субагентам (media, transcript, face, montage, capcut, qa, reviewer, analyst),
+                субагентам (media, transcript, face, montage, capcut, dev, qa, reviewer, analyst),
                 собираешь результат, сверяешь метрики с DoD, закрываешь задачу.
 
                 Не пиши весь код сам: делегируй изолированные этапы, затем ревьюй diff и прогоняй
@@ -292,6 +329,7 @@
                     - blog-face
                     - blog-montage
                     - blog-capcut
+                    - blog-dev
                     - blog-qa
                     - blog-reviewer
                     - blog-analyst
@@ -379,23 +417,39 @@
                 config: {thresholdChars: 8192, headChars: 4096, tailChars: 1024}
 ```
 
-`order`: лиды 10–12, субагенты 20–32 (сначала медиа/транскрипция/лица, затем специализации).
+`order`: лиды 10–12, студия 13, субагенты 20–33 (сначала медиа/транскрипция/лица, затем
+специализации). Актуальный состав и персоны — `dsh-presets/generate_presets.py`, итоговый
+патч — `dsh-presets/cordis.patch.yml` (не править руками: генерируется).
 
 ### 7.4 Проверка после применения
 
+Без запуска DSH:
+
+```bash
+node dsh-presets/validate_presets.mjs      # состав, наборы инструментов, allowedAgentPresets
+python3 dsh-presets/generate_presets.py --check   # патч соответствует генератору
+scripts/install_presets.sh --check         # профиль подключён
+scripts/check_env.sh                       # окружение + установка агентов
+```
+
+В DSH (после перезапуска и в **новой** сессии):
+
 - `list_subagent_models` в сессии лида показывает маршруты `opencode-go`; в журнале —
   событие `agent-preset/selected` с нужным id;
-- в новой сессии с пресетом лида первый ответ содержит preset и модель;
-- `subagent`-список лида содержит только свои `allowedAgentPresets`;
-- smoke: лид ставит субагенту `blog-qa` задачу «прогнать acceptance-сценарий P0».
+- первый ответ сессии с пресетом лида содержит preset и модель (ожидается `deepseek-v4-pro`);
+- `subagent`-список лида содержит только свои `allowedAgentPresets` (§6.1);
+- smoke: лид ставит субагенту `blog-qa` задачу «прогнать acceptance-сценарий P0»;
+- smoke-кода: `blog-dev-studio` создаёт worktree, правит файл, финал — `scripts/worktree_finish.sh`.
 
 ## 8. Критерии готовности (DoD агентов)
 
-- [ ] В профиле доступны 3 лида и 13 субагентов; у каждого правильный набор инструментов (§4).
+- [ ] В профиле доступны 3 лида, студия и 14 субагентов (18 пресетов); у каждого правильный
+      набор инструментов (§4) — проверяется `dsh-presets/validate_presets.mjs`.
 - [ ] Лид не может делегировать субагенту вне своего `allowedAgentPresets`.
-- [ ] Субагент без `ask_user`/`subagent`/`present`; модель передаётся явно и соответствует §5.
-- [ ] Сессия лида стартует в worktree; финал — `scripts/worktree_finish.sh` (exit 0);
-      WIP и конфликт обрабатываются по §7.2.
+- [ ] Субагент без `ask_user`/`delegation`/`present`/`goal`/`schedule`; модель передаётся явно
+      и соответствует §5.
+- [ ] Сессия лида и `blog-dev-studio` стартует в worktree; финал — `scripts/worktree_finish.sh`
+      (exit 0); WIP и конфликт обрабатываются по §7.2.
 - [ ] `blog-reviewer` и `blog-analyst` идут на `deepseek-v4-pro`, остальные — flash.
 - [ ] Лид эскалирует неясности пользователю, а не угадывает; вопросы субагентов не уходят
       пользователю напрямую.
@@ -413,12 +467,20 @@
    решает лид.
 5. **Командная доска `tool-agent-team` не используется**: плоский граф «лид → субагенты».
 6. **`present` — только у лида**: отчёты приёмки и артефакты публикует лид, субагенты — файлами.
+7. **Агент для правки кода и структуры — два пресета** (запрос пользователя 2026-12-05):
+   `blog-dev-studio` (топ-уровень, K1, v4-pro: правки по прямому запросу пользователя) и
+   `blog-dev` (субагент, K2, flash: исполнение внутри задач лида/студии). Один пресет не
+   подходил: топ-уровню нужны `ask_user`/worktree/`present`, субагенту они запрещены §1.3.
+8. **Пресеты — генерируемый bundle**: `generate_presets.py` → `cordis.patch.yml`;
+   установка — `scripts/install_presets.sh` (идемпотентно), проверка —
+   `validate_presets.mjs` + `scripts/check_env.sh`. Процедура с нуля — `docs/specs/bootstrap.md`.
 
 ## 10. Связанные документы
 
+- `docs/specs/bootstrap.md` — установка окружения, профиля и всех агентов с нуля.
 - `docs/specs/shared.md` — контракт этапа, модели/LLM, общие риски.
 - `docs/specs/pipelines/video-editing.md`, `music-clip.md`, `ai-avatar.md` — DoD пайплайнов.
 - `docs/specs/capcut-editing.md` — детали CapCut-адаптера.
 - `docs/specs/environment.md` — окружение, переменные, `pipeline doctor`.
-- `spamer/dsh-presets/cordis.patch.yml` — образец пресетов (внешний репозиторий).
-- `spamer/docs/agent-model-policy.md` — политика моделей и бюджет.
+- `dsh-presets/README.md` — пакет пресетов: состав и команды.
+- `spamer/docs/agent-model-policy.md` — политика моделей и бюджет (внешний репозиторий).
