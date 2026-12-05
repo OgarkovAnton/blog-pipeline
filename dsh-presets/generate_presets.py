@@ -45,13 +45,12 @@ HEADER = """\
 # ---------------------------------------------------------------------------
 
 MODEL_POLICY_LEAD = """\
-Модельная политика (репозиторий Spamer, docs/agent-model-policy.md):
-- твоя сессия — deepseek-v4-pro, исполнение — deepseek-v4.1-flash;
-- при делегировании ВСЕГДА передавай provider: opencode-go и model явно:
-  flash — доменным субагентам, v4-pro — blog-reviewer/blog-analyst;
+Модельная политика (репозиторий Spamer, docs/agent-model-policy.md; переопределение проекта
+2026-12-06: deepseek-v4-pro не используется):
+- все роли — и ты, и blog-reviewer/blog-analyst — идут на deepseek-v4.1-flash;
+- при делегировании ВСЕГДА передавай provider: opencode-go и model: deepseek-v4.1-flash;
 - qwen3.8-max — только эскалация по прямому согласию пользователя, ≤ 2 сессий в месяц;
 - в первом ответе сессии одной строкой укажи preset и модель; несоответствие — предупреди;
-- не переключай preset/effort внутри сессии на v4-pro;
 - тяжёлые сессии не запускай 09:00-13:00 и 04:00-07:00 МСК (×2 allowance)."""
 
 WORKTREE_LEAD = """\
