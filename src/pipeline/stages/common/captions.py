@@ -33,6 +33,7 @@ class Captions(Stage):
     name = "captions"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
     requires = ("transcribe",)
 
     def run(self, ctx: StageContext) -> StageReport:

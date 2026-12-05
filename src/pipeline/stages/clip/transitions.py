@@ -42,6 +42,18 @@ class TransitionsClip(Stage):
         if not ctx.plan_path().is_file():
             raise StageError("edit_plan.json не найден — переходы некуда расставить")
         plan = ctx.load_plan()
+        previous_meta = (plan.get("meta") or {}).get("transitions") or {}
+        if (
+            previous_meta.get("kind") == kind
+            and abs(float(previous_meta.get("duration_sec", -1)) - duration) < 1e-9
+            and previous_meta.get("count")
+        ):
+            ctx.log("переходы уже расставлены в edit_plan — этап пропущен")
+            return ctx.report(
+                status=STATUS_SKIP,
+                artifacts=[ctx.artifact(ctx.plan_path(), "edit_plan")],
+                metrics={"transitions": int(previous_meta.get("count", 0)), "reused": True},
+            )
         video_tracks = tracks_of_kind(plan, "video")
         if not video_tracks:
             raise StageError("edit_plan не содержит видеодорожек — переходы неприменимы")
@@ -88,9 +100,7 @@ class TransitionsClip(Stage):
                     "reason": reason,
                 }
                 entries.append(entry)
-                transitions = list(current.get("transitions") or [])
-                transitions.append({"at": cut, "kind": kind, "duration": duration})
-                current["transitions"] = transitions
+                current["transitions"] = [{"at": cut, "kind": kind, "duration": duration}]
                 applied += 1
 
         if applied:

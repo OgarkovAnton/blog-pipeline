@@ -82,7 +82,7 @@ def _find_run(plan_path: Path) -> RunDir:
 def _regen_context(
     run: RunDir, target: str, options: dict[str, Any]
 ) -> tuple[StageContext, StageLogger]:
-    config = _load_or_default_config(run)
+    config, config_warning = _load_or_default_config(run)
     config.export["target"] = target
     logger = StageLogger(run.path("logs", f"regen_{target}.log"), f"regen_{target}")
     ctx = StageContext(
@@ -93,25 +93,28 @@ def _regen_context(
         stage_name=f"regen_{target}",
         kind=run.kind,
     )
+    if config_warning:
+        ctx.warn(config_warning)
     return ctx, logger
 
 
-def _load_or_default_config(run: RunDir) -> Config:
+def _load_or_default_config(run: RunDir) -> tuple[Config, str | None]:
     stored = (run.manifest_data.get("config") or {}).get("path")
+    warning: str | None = None
     if stored:
         stored_path = Path(stored)
         if stored_path.is_file():
             from pipeline.config import load_config
 
             try:
-                return load_config(stored_path, inputs=[])
-            except Exception:  # noqa: BLE001 - regen must work from the plan alone
-                pass
+                return load_config(stored_path), None
+            except Exception as exc:  # noqa: BLE001 - regen must work from the plan alone
+                warning = f"конфиг не перечитан ({exc}) — regen на дефолтном поведении"
     from pipeline.config import LLMConfig, RetryConfig
     from pipeline.pipelines import get_pipeline
 
     definition = get_pipeline(run.kind)
-    return Config(
+    config = Config(
         path=run.manifest_path,
         sha256=str(run.manifest_data.get("config", {}).get("sha256") or ""),
         raw={},
@@ -126,3 +129,4 @@ def _load_or_default_config(run: RunDir) -> Config:
         behavior_source="defaults",
         inputs=[],
     )
+    return config, warning

@@ -62,7 +62,7 @@ def run_convert(
     for name in LAYOUT:
         ensure_dir(out_dir / name)
 
-    plan = _relocate_media(raw_plan, out_dir)
+    plan = _relocate_media(raw_plan, out_dir, project_dir=source_path.parent)
     validate_plan(plan)
     plan_path = save_plan(out_dir / "edit" / "edit_plan.json", plan)
     echo(f"edit_plan: {len(plan['tracks'])} дорожек, {timeline_duration(plan):.3f} с → {plan_path}")
@@ -135,14 +135,24 @@ def _default_config(run: RunDir, target: str) -> Config:
     )
 
 
-def _relocate_media(plan: dict[str, Any], out_dir: Path) -> dict[str, Any]:
-    """Copy/link external media under ``inputs/`` and rewrite plan paths."""
+def _relocate_media(
+    plan: dict[str, Any], out_dir: Path, *, project_dir: Path | None = None
+) -> dict[str, Any]:
+    """Copy/link external media under ``inputs/`` and rewrite plan paths.
+
+    Relative media paths in editor projects resolve from the project file
+    first, then from the current directory (review minor).
+    """
     inputs_dir = ensure_dir(out_dir / "inputs")
     mapping: dict[str, str] = {}
     for source in media_sources(plan):
         origin = Path(source)
         if not origin.is_absolute():
-            origin = Path.cwd() / origin
+            candidates = [project_dir / origin] if project_dir is not None else []
+            candidates.append(Path.cwd() / origin)
+            origin = next((item for item in candidates if item.is_file()), candidates[0])
+            if not origin.is_absolute():
+                origin = (project_dir / origin) if project_dir else origin
         if not origin.is_file():
             raise InputError(f"медиа из проекта не найдено: {origin}")
         target = inputs_dir / origin.name

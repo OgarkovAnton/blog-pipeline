@@ -222,6 +222,11 @@ class StageContext:
             from pipeline.llm import DeepSeekClient
 
             self._llm_client = DeepSeekClient.from_context(self)
+            if not self._llm_client.available:
+                self.warn(
+                    "LLM недоступен — этап работает на детерминированных правилах "
+                    f"(llm.enabled={getattr(self.config.llm, 'enabled', True)})"
+                )
         return self._llm_client
 
     def env(self, name: str, default: str | None = None) -> str | None:
@@ -271,12 +276,33 @@ class Stage:
         raise NotImplementedError
 
     def cache_material(self, ctx: StageContext) -> dict[str, Any]:
-        """Extra material folded into the cache key (defaults to behaviour+options)."""
-        return {
-            "behavior": ctx.behavior,
+        """Extra material folded into the cache key.
+
+        ``export`` is excluded here: switching ``export.target`` must only rerun
+        the export stage, not transcription or edit decisions (shared.md §4).
+        Export stages add the target and the adapter version themselves.
+        """
+        behavior = dict(ctx.behavior)
+        behavior.pop("export", None)
+        material: dict[str, Any] = {
+            "behavior": behavior,
             "options": ctx.options,
             "llm_enabled": bool(getattr(ctx.config.llm, "enabled", False)),
         }
+        if self.name.startswith("export_"):
+            material["export"] = dict(getattr(ctx.config, "export", {}) or {})
+            material["adapter_version"] = _adapter_version(self.name)
+        return material
+
+
+def _adapter_version(stage_name: str) -> str:
+    target = stage_name[len("export_") :]
+    try:
+        from pipeline.exporters import get_exporter
+
+        return str(get_exporter(target).version)
+    except Exception:  # noqa: BLE001 - adapter may be unavailable; version is best effort
+        return "unknown"
 
 
 def ensure_stage_class(value: Any) -> type[Stage]:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import sys
 from types import SimpleNamespace
 from xml.etree import ElementTree as ET
@@ -238,23 +239,33 @@ class _FakeDraft:
         self.saved = True
 
 
-def _fake_pycapcut() -> SimpleNamespace:
-    captured: dict[str, _FakeDraft] = {}
-
-    def create_draft(path: str, **kwargs) -> _FakeDraft:
-        draft = _FakeDraft(path, **kwargs)
-        captured["draft"] = draft
-        return draft
-
-    module = SimpleNamespace(
-        create_draft=create_draft,
-        Track=_FakeTrack,
-        VideoSegment=_FakeVideoSegment,
-        TextSegment=_FakeTextSegment,
-        __version__="0.0.4-fake",
-    )
-    module.captured = captured  # type: ignore[attr-defined]
-    return module
+def _real_plan(src: str) -> dict:
+    """Plan that fits the 1-second fixture (src_in/src_out <= media duration)."""
+    plan = _plan()
+    plan["source"]["media"] = [src]
+    segments = [
+        {
+            "src": src,
+            "src_in": 0.0,
+            "src_out": 0.4,
+            "timeline_in": 0.0,
+            "speed": 1.0,
+            "effects": [],
+            "transitions": [],
+        },
+        {
+            "src": src,
+            "src_in": 0.4,
+            "src_out": 0.9,
+            "timeline_in": 0.4,
+            "speed": 1.0,
+            "effects": [],
+            "transitions": [],
+        },
+    ]
+    plan["tracks"][0]["segments"] = segments
+    plan["captions"] = [{"start": 0.2, "end": 0.8, "text": "Привет"}]
+    return plan
 
 
 def test_capcut_exporter_requires_pycapcut(tmp_path, monkeypatch) -> None:
@@ -264,41 +275,45 @@ def test_capcut_exporter_requires_pycapcut(tmp_path, monkeypatch) -> None:
         CapcutExporter().render(_plan(), _ctx(run), options={})
 
 
-def test_capcut_exporter_builds_fake_draft(tmp_path, monkeypatch) -> None:
-    run = _run(tmp_path)
-    fake = _fake_pycapcut()
-    monkeypatch.setitem(sys.modules, "pycapcut", fake)
-    behavior = _behavior({"export": {"capcut": {"draft_dir": str(tmp_path / "drafts")}}})
+@pytest.mark.skipif(
+    importlib.util.find_spec("pycapcut") is None, reason="pycapcut не установлен в окружении"
+)
+def test_capcut_exporter_builds_real_draft(tmp_path, media_file) -> None:
+    """Integration: the adapter runs against the real pycapcut 0.0.4 API."""
+    run = RunDir.create(tmp_path / "work", "edit")
+    mapping = run.link_inputs([media_file])
+    src = mapping[0]["path"]
+    plan = _real_plan(src)
+    draft_dir = tmp_path / "drafts"
+    behavior = _behavior({"export": {"capcut": {"draft_dir": str(draft_dir)}}})
 
-    result = CapcutExporter().render(_plan(), _ctx(run, behavior), options={})
-    draft = fake.captured["draft"]
-    assert draft.saved is True
-    assert draft.kwargs["version"] == "9.5"
-    assert draft.kwargs["width"] == 1080
-    assert len(draft.tracks) == 2
-    video_track = draft.tracks[0]
-    assert len(video_track.segments) == 2
-    assert draft.path.endswith(f"pipeline-{run.run_id}")
+    result = CapcutExporter().render(plan, _ctx(run, behavior), options={})
 
-    artifact = result.artifacts[0]
-    assert artifact.role == "draft"
-    pointer = read_json(run.root / artifact.path)
-    assert pointer["project"] == draft.path
-    assert pointer["tracks"] == 2
-    assert result.metrics["segments"] == 2
-    assert result.metrics["version_profile"] == "9.5"
+    project_dir = draft_dir / f"pipeline-{run.run_id}"
+    content = project_dir / "draft_content.json"
+    assert content.is_file(), "pycapcut не создал draft_content.json"
+    assert (project_dir / "draft_meta_info.json").is_file()
+    draft = read_json(content)
+    assert len(draft.get("tracks") or []) >= 2
+    assert len(draft.get("materials") or {}) >= 1
+    pointer = read_json(run.root / result.artifacts[0].path)
+    assert pointer["tracks"] >= 2
+    assert pointer["segments"] >= 2
+    assert result.metrics["text_segments"] == 1
+    assert result.engine["name"] == "pycapcut"
 
 
-def test_capcut_auto_profile_warns(tmp_path, monkeypatch) -> None:
-    run = _run(tmp_path)
-    fake = _fake_pycapcut()
-    monkeypatch.setitem(sys.modules, "pycapcut", fake)
+@pytest.mark.skipif(
+    importlib.util.find_spec("pycapcut") is None, reason="pycapcut не установлен в окружении"
+)
+def test_capcut_unknown_profile_warns(tmp_path, media_file) -> None:
+    run = RunDir.create(tmp_path / "work", "edit")
+    mapping = run.link_inputs([media_file])
     behavior = _behavior({"export": {"capcut": {"draft_dir": str(tmp_path / "drafts")}}})
     result = CapcutExporter().render(
-        _plan(), _ctx(run, behavior), options={"capcut_version": "auto"}
+        _real_plan(mapping[0]["path"]), _ctx(run, behavior), options={"capcut_version": "auto"}
     )
     assert any("ручная проверка" in warning for warning in result.warnings)
-    assert result.metrics["version_profile"] == "9.5"
 
 
 def test_export_stage_wrapper_delegates_to_exporter(tmp_path, monkeypatch) -> None:

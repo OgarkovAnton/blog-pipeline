@@ -5,6 +5,18 @@ through one small adapter (:func:`_build_with_pycapcut`). The real draft lives
 in ``export.capcut.draft_dir`` (outside the run directory, where CapCut expects
 it); the run keeps a small pointer artifact ``export/capcut_draft.json`` so the
 stage contract (artifacts inside ``work/<run>``) still holds.
+
+API contract (pycapcut 0.0.4, verified)::
+
+    folder = cc.DraftFolder(draft_dir)
+    script = folder.create_draft(name, width, height, fps, allow_replace=True)
+    script.add_track(cc.TrackType.video | audio | text, track_name=..., mute=...)
+    script.add_segment(cc.VideoSegment(path, target, source_timerange=..., speed=..., volume=...),
+                       track_name=...)
+    script.save()
+
+``version_profile`` is informational: the draft format is defined by the
+installed pycapcut/CapCut build, so an unknown profile only produces a warning.
 """
 
 from __future__ import annotations
@@ -30,49 +42,44 @@ AUTO_PROFILES = ("9.5", "8.2")
 @register_exporter
 class CapcutExporter(Exporter):
     name = "capcut"
-    version = "1"
+    version = "2"
 
     def render(
         self, plan: dict[str, Any], ctx: StageContext, *, options: dict[str, Any]
     ) -> ExportResult:
         pycapcut = _import_pycapcut()
         settings = (ctx.behavior.get("export") or {}).get("capcut") or {}
-        draft_dir = expand_path(str(settings.get("draft_dir") or DEFAULT_DRAFT_DIR))
+        draft_dir = _draft_dir(settings)
         requested = str(
             options.get("capcut_version") or settings.get("version_profile") or DEFAULT_PROFILE
         )
-        project_dir = draft_dir / f"pipeline-{ctx.run.run_id}"
+        project_name = f"pipeline-{ctx.run.run_id}"
+        project_dir = draft_dir / project_name
         warnings: list[str] = []
         if project_dir.exists():
-            warnings.append(f"CapCut: черновик {project_dir.name} уже существует — перезаписываю")
+            warnings.append(f"CapCut: черновик {project_name} уже существует — перезаписываю")
         missing = _missing_media(plan, ctx)
         if missing:
             warnings.append(
                 f"CapCut: {len(missing)} медиафайл(ов) не найдены — черновик потребует relink"
             )
 
-        profiles = AUTO_PROFILES if requested.lower() == "auto" else (requested,)
-        failures: list[str] = []
-        used_profile = requested
-        metrics: dict[str, Any] | None = None
-        for profile in profiles:
-            try:
-                metrics = _build_with_pycapcut(pycapcut, plan, ctx, project_dir, profile)
-            except StageError as exc:
-                failures.append(f"{profile}: {exc}")
-                ctx.log(f"CapCut: профиль {profile} не подошёл: {exc}")
-                continue
-            used_profile = profile
-            break
-        if metrics is None:
-            raise StageError(
-                "CapCut: не удалось построить черновик ни одним профилем — "
-                + "; ".join(failures or ["pycapcut не вернул результат"])
-            )
+        metrics = _build_with_pycapcut(pycapcut, plan, ctx, draft_dir, project_name)
         if requested.lower() == "auto":
             warnings.append(
                 "version_profile: auto — нужна ручная проверка открытия черновика в CapCut"
             )
+        elif requested not in AUTO_PROFILES:
+            warnings.append(
+                f"version_profile {requested}: формат draft определяется установленным "
+                f"pycapcut/CapCut, профиль не переключается — проверьте открытие вручную"
+            )
+        if any(
+            segment.get("transitions")
+            for track in plan.get("tracks") or []
+            for segment in track.get("segments") or []
+        ):
+            warnings.append("CapCut: переходы из плана не переносятся (MVP адаптера)")
 
         pointer = ctx.ensure_dir("export") / "capcut_draft.json"
         atomic_write_json(
@@ -81,7 +88,7 @@ class CapcutExporter(Exporter):
                 "kind": "capcut-draft",
                 "project": str(project_dir),
                 "draft_dir": str(draft_dir),
-                "version_profile": used_profile,
+                "version_profile": requested,
                 "tracks": metrics["tracks"],
                 "segments": metrics["segments"],
             },
@@ -89,13 +96,13 @@ class CapcutExporter(Exporter):
         metrics = dict(metrics)
         metrics.update(
             {
-                "version_profile": used_profile,
+                "version_profile": requested,
                 "duration_sec": timeline_duration(plan),
                 "auto_profile": requested.lower() == "auto",
             }
         )
         ctx.log(
-            f"CapCut draft: {project_dir} (профиль {used_profile}), "
+            f"CapCut draft: {project_dir} (профиль {requested}), "
             f"дорожек {metrics['tracks']}, сегментов {metrics['segments']}"
         )
         return ExportResult(
@@ -106,17 +113,22 @@ class CapcutExporter(Exporter):
                     meta={
                         "format": "capcut",
                         "project": str(project_dir),
-                        "version_profile": used_profile,
+                        "version_profile": requested,
                     },
                 )
             ],
             warnings=list(dict.fromkeys(warnings)),
             metrics=metrics,
-            engine={
-                "name": "pycapcut",
-                "version": str(getattr(pycapcut, "__version__", "unknown")),
-            },
+            engine={"name": "pycapcut", "version": _pycapcut_version(pycapcut)},
         )
+
+
+def _draft_dir(settings: dict[str, Any]) -> Path:
+    import os
+
+    configured = settings.get("draft_dir")
+    explicit_env = os.environ.get("CAPCUT_DRAFT_DIR", "").strip()
+    return expand_path(str(configured or explicit_env or DEFAULT_DRAFT_DIR))
 
 
 def _import_pycapcut() -> Any:
@@ -124,83 +136,145 @@ def _import_pycapcut() -> Any:
         module = importlib.import_module("pycapcut")
     except ImportError as exc:
         raise StageError(INSTALL_HINT) from exc
-    if not hasattr(module, "create_draft"):
-        raise StageError("pycapcut: модуль не предоставляет create_draft — обновите пакет")
+    if not hasattr(module, "DraftFolder") or not hasattr(module, "TrackType"):
+        raise StageError("pycapcut: нужен API DraftFolder/TrackType (pycapcut>=0.0.4)")
     return module
+
+
+def _pycapcut_version(pycapcut: Any) -> str:
+    try:
+        from importlib.metadata import version
+
+        return version("pycapcut")
+    except Exception:  # noqa: BLE001 - metadata is cosmetic
+        return str(getattr(pycapcut, "__version__", "unknown"))
 
 
 def _build_with_pycapcut(
     pycapcut: Any,
     plan: dict[str, Any],
     ctx: StageContext,
-    project_dir: Path,
-    version: str,
+    draft_dir: Path,
+    project_name: str,
 ) -> dict[str, int]:
-    """Minimal pycapcut adapter: draft → tracks → mediа/text segments → save.
-
-    Real pycapcut API is intentionally reached only here; tests replace
-    ``sys.modules['pycapcut']`` with a fake exposing the same few objects.
-    """
-    project_dir.mkdir(parents=True, exist_ok=True)
+    """Draft → tracks → media/text segments → save, against the real pycapcut API."""
     source = plan["source"]
+    tracks = 0
+    segments = 0
+    text_segments = 0
     try:
-        draft = pycapcut.create_draft(
-            str(project_dir),
+        draft_dir.mkdir(parents=True, exist_ok=True)
+        folder = pycapcut.DraftFolder(str(draft_dir))
+        script = folder.create_draft(
+            project_name,
             width=int(source["width"]),
             height=int(source["height"]),
-            fps=float(source["fps"]),
-            version=version,
+            fps=int(round(float(source["fps"]))),
+            allow_replace=True,
         )
-        tracks = 0
-        segments = 0
-        text_segments = 0
         for track in plan.get("tracks") or []:
             kind = str(track.get("kind", "video"))
-            api_track = pycapcut.Track(
-                kind=kind, track_id=str(track.get("id")), muted=bool(track.get("muted", False))
-            )
-            if hasattr(api_track, "caption_style"):
-                api_track.caption_style = track.get("caption_style")
-            if kind in ("video", "audio"):
-                factory = (
-                    pycapcut.VideoSegment
-                    if kind == "video"
-                    else getattr(pycapcut, "AudioSegment", pycapcut.VideoSegment)
-                )
+            muted = bool(track.get("muted", False))
+            track_name = str(track.get("id") or f"{kind}{tracks + 1}")
+            if kind == "video":
+                script.add_track(pycapcut.TrackType.video, track_name=track_name, mute=muted)
                 for segment in track.get("segments") or []:
-                    kwargs: dict[str, Any] = {
-                        "src": str(ctx.run.resolve(segment["src"])),
-                        "start": float(segment["src_in"]),
-                        "end": float(segment["src_out"]),
-                        "timeline_start": float(segment["timeline_in"]),
-                        "speed": float(segment.get("speed", 1.0)),
-                    }
-                    if kind == "audio":
-                        kwargs["volume_db"] = float(segment.get("volume_db", 0.0))
-                    else:
-                        kwargs["volume_db"] = 0.0
-                        kwargs["transitions"] = list(segment.get("transitions") or [])
-                    api_track.add_segment(factory(**kwargs))
+                    script.add_segment(
+                        pycapcut.VideoSegment(
+                            str(ctx.run.resolve(segment["src"])),
+                            _trange(
+                                pycapcut,
+                                float(segment["timeline_in"]),
+                                float(segment["timeline_in"]) + _timeline_span(segment),
+                            ),
+                            source_timerange=pycapcut.trange_seconds(
+                                float(segment["src_in"]), duration=_source_span(segment)
+                            ),
+                            speed=float(segment.get("speed", 1.0)),
+                            volume=_db_to_linear(segment.get("volume_db", 0.0)),
+                        ),
+                        track_name=track_name,
+                    )
                     segments += 1
+                tracks += 1
+            elif kind == "audio":
+                script.add_track(pycapcut.TrackType.audio, track_name=track_name, mute=muted)
+                for segment in track.get("segments") or []:
+                    script.add_segment(
+                        pycapcut.AudioSegment(
+                            str(ctx.run.resolve(segment["src"])),
+                            _trange(
+                                pycapcut,
+                                float(segment["timeline_in"]),
+                                float(segment["timeline_in"]) + _timeline_span(segment),
+                            ),
+                            source_timerange=pycapcut.trange_seconds(
+                                float(segment["src_in"]), duration=_source_span(segment)
+                            ),
+                            speed=float(segment.get("speed", 1.0)),
+                            volume=_db_to_linear(segment.get("volume_db", 0.0)),
+                        ),
+                        track_name=track_name,
+                    )
+                    segments += 1
+                tracks += 1
             elif kind == "text":
-                for caption in plan.get("captions") or []:
-                    api_track.add_segment(
+                captions = plan.get("captions") or [
+                    segment for segment in track.get("segments") or [] if "text" in segment
+                ]
+                if not captions:
+                    continue
+                script.add_track(pycapcut.TrackType.text, track_name=track_name, mute=muted)
+                for caption in captions:
+                    text = str(caption.get("text", "")).strip()
+                    if not text:
+                        continue
+                    start = float(caption.get("start", 0.0))
+                    end = float(caption.get("end", start + 1.0))
+                    script.add_segment(
                         pycapcut.TextSegment(
-                            text=str(caption["text"]),
-                            start=float(caption["start"]),
-                            end=float(caption["end"]),
-                            style=track.get("caption_style"),
-                        )
+                            text,
+                            _trange(pycapcut, start, end),
+                            font=_font(pycapcut, str(track.get("font") or "Arial")),
+                        ),
+                        track_name=track_name,
                     )
                     text_segments += 1
-            draft.add_track(api_track)
-            tracks += 1
-        draft.save()
+                tracks += 1
+        script.save()
     except StageError:
         raise
     except Exception as exc:  # noqa: BLE001 - optional engine boundary
         raise StageError(f"pycapcut: {type(exc).__name__}: {exc}") from exc
     return {"tracks": tracks, "segments": segments, "text_segments": text_segments}
+
+
+def _source_span(segment: dict[str, Any]) -> float:
+    return max(0.0, float(segment["src_out"]) - float(segment["src_in"]))
+
+
+def _timeline_span(segment: dict[str, Any]) -> float:
+    return _source_span(segment) / max(float(segment.get("speed", 1.0)), 1e-6)
+
+
+def _trange(pycapcut: Any, start: float, end: float) -> Any:
+    return pycapcut.trange_seconds(start, duration=max(0.0, end - start))
+
+
+def _db_to_linear(db: float | int | None) -> float:
+    value = float(db or 0.0)
+    return float(10 ** (value / 20.0))
+
+
+def _font(pycapcut: Any, name: str) -> Any:
+    font_type = getattr(pycapcut, "FontType", None)
+    if font_type is None:
+        return None
+    candidate = name.replace(" ", "_")
+    try:
+        return getattr(font_type, candidate)
+    except AttributeError:
+        return getattr(font_type, "Arimo_Regular", None)
 
 
 def _missing_media(plan: dict[str, Any], ctx: StageContext) -> list[str]:

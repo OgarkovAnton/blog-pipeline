@@ -60,6 +60,8 @@ def run_pipeline(
     stage_classes = _resolve_stage_classes(stage_names, config.kind)
 
     run = _prepare_run(config, fresh=fresh)
+    for warning in getattr(config, "warnings", []) or []:
+        run.add_warning(f"config: {warning}")
     if run.inputs == []:
         run.link_inputs(config.inputs)
     else:
@@ -186,14 +188,25 @@ def _resolve_stage_classes(stage_names: list[str], kind: str) -> dict[str, type[
 def _prepare_run(config: Any, *, fresh: bool) -> RunDir:
     if not fresh:
         existing = RunDir.find_latest(config.work_dir, config.sha256, config.kind)
-        if existing is not None:
+        if existing is not None and _inputs_match(existing, config.inputs):
             return existing
+        if existing is not None:
+            print(
+                "набор входов изменился — создаю новый каталог прогона "
+                f"(предыдущий: {existing.run_id})"
+            )
     return RunDir.create(
         config.work_dir,
         config.kind,
         config_path=config.path,
         config_sha256=config.sha256,
     )
+
+
+def _inputs_match(run: RunDir, inputs: list[Any]) -> bool:
+    recorded = {str(Path(str(entry.get("src"))).resolve()) for entry in run.inputs}
+    requested = {str(Path(str(path)).resolve()) for path in inputs}
+    return recorded == requested
 
 
 def _echo_inputs(run: RunDir, echo: Echo) -> None:

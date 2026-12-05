@@ -42,6 +42,20 @@ class Transitions(Stage):
                 metrics={"count": 0, "risky_count": 0, "kind": kind},
             )
 
+        signature = {
+            "kind": kind,
+            "duration_sec": round(duration, 4),
+            "eye_line_aware": eye_line_aware,
+            "max_shift": round(max_shift, 3),
+        }
+        if (plan.get("meta") or {}).get("transitions_applied") == signature:
+            ctx.log("переходы уже добавлены в edit_plan — этап пропущен")
+            return ctx.report(
+                artifacts=[ctx.artifact(ctx.plan_path(), "edit_plan")],
+                metrics={"count": 0, "risky_count": 0, "kind": kind, "reused": True},
+                status="skip",
+            )
+
         cuts = _eye_line_cuts(ctx)
         count = 0
         risky_count = 0
@@ -75,6 +89,7 @@ class Transitions(Stage):
                 count += 1
 
         if count:
+            plan.setdefault("meta", {})["transitions_applied"] = signature
             ctx.save_plan(plan)
         else:
             ctx.log("в плане нет стыков видеосегментов — переходы не добавлены")

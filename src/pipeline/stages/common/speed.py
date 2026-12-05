@@ -16,11 +16,24 @@ from pipeline.registry import register
 MARKER = "speed"
 
 
+def _retime_track(track: dict) -> None:
+    """Keep ``timeline_in`` consistent with the new speeds (A/V must not drift)."""
+    segments = sorted(track.get("segments") or [], key=lambda item: item["timeline_in"])
+    cursor = 0.0
+    for segment in segments:
+        span = (float(segment["src_out"]) - float(segment["src_in"])) / max(
+            float(segment.get("speed", 1.0)), 1e-6
+        )
+        segment["timeline_in"] = round(cursor, 6)
+        cursor = round(cursor + span, 6)
+
+
 @register
 class Speed(Stage):
     name = "speed"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
 
     def run(self, ctx: StageContext) -> StageReport:
         behavior = ctx.behavior.get("speed") or {}
@@ -57,6 +70,8 @@ class Speed(Stage):
             for segment in track.get("segments") or []:
                 segment["speed"] = round(float(segment.get("speed", 1.0)) * factor, 6)
                 changed += 1
+            if track.get("kind") == "video":
+                _retime_track(track)
 
         applied.append(MARKER)
         meta["speed"] = {"factor": factor, "apply_to": apply_to, "segments": changed}

@@ -489,7 +489,7 @@ def _score_candidates(
     if dsp_failed:
         ctx.warn("DSP-замер SNR недоступен — часть фрагментов оценена без аудио")
 
-    groups = _duplicate_groups(candidates)
+    groups = _duplicate_groups(candidates, threshold)
     continuity = _llm_continuity(ctx, candidates, groups)
     for index, item in enumerate(candidates):
         value = continuity.get(index)
@@ -506,14 +506,14 @@ def _score_candidates(
         ctx.warn(f"клиппинг в {sum(1 for item in candidates if item['clipping'])} фрагмент(ах)")
 
 
-def _duplicate_groups(candidates: list[dict[str, Any]]) -> list[list[int]]:
+def _duplicate_groups(candidates: list[dict[str, Any]], threshold: float = 0.6) -> list[list[int]]:
     groups: list[list[int]] = []
     for index, item in enumerate(candidates):
         if not item["text"]:
             continue
         for group in groups:
             representative = candidates[group[0]]
-            if _similar_text(item["text"], representative["text"]) and _near_in_time(
+            if _similar_text(item["text"], representative["text"], threshold) and _near_in_time(
                 candidates[group[-1]], item
             ):
                 group.append(index)
@@ -523,14 +523,14 @@ def _duplicate_groups(candidates: list[dict[str, Any]]) -> list[list[int]]:
     return [group for group in groups if len(group) > 1]
 
 
-def _similar_text(left: str, right: str) -> bool:
+def _similar_text(left: str, right: str, threshold: float = 0.6) -> bool:
     left_norm = " ".join(left.lower().split())
     right_norm = " ".join(right.lower().split())
     if not left_norm or not right_norm:
         return False
     if left_norm == right_norm:
         return True
-    return difflib.SequenceMatcher(None, left_norm, right_norm).ratio() >= 0.6
+    return difflib.SequenceMatcher(None, left_norm, right_norm).ratio() >= threshold
 
 
 def _near_in_time(left: dict[str, Any], right: dict[str, Any]) -> bool:

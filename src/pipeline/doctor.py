@@ -149,8 +149,73 @@ def _whisper_checks() -> list[Check]:
         else:
             size_gb = model_path.stat().st_size / (1024**3)
             status = "ok" if size_gb >= 2.5 else "warn"
-            checks.append(Check("whisper-модель", status, f"{model_path.name} — {size_gb:.2f} ГБ"))
+            detail = f"{model_path.name} — {size_gb:.2f} ГБ"
+            if status == "ok":
+                smoke = _whisper_smoke(model_path)
+                if smoke is not None:
+                    status, detail = "warn", f"{detail}; smoke-прогон: {smoke}"
+            checks.append(
+                Check("whisper-модель", status, detail, "докачайте модель (environment.md §5)")
+            )
     return checks
+
+
+def _whisper_smoke(model_path: Path) -> str | None:
+    """0.5-second tone through whisper-cli: catches broken models/Metal backends."""
+    import tempfile
+
+    binary = shutil.which("whisper-cli")
+    if binary is None:
+        return None
+    with tempfile.TemporaryDirectory(prefix="pipeline-doctor-") as tmp:
+        tone = Path(tmp) / "tone.wav"
+        out_base = Path(tmp) / "smoke"
+        try:
+            subprocess.run(  # noqa: S603 - fixed binaries, no user input
+                [
+                    "ffmpeg",
+                    "-y",
+                    "-hide_banner",
+                    "-loglevel",
+                    "error",
+                    "-f",
+                    "lavfi",
+                    "-i",
+                    "sine=frequency=440:duration=0.5",
+                    "-ar",
+                    "16000",
+                    "-ac",
+                    "1",
+                    str(tone),
+                ],
+                capture_output=True,
+                timeout=30,
+                check=True,
+            )
+            result = subprocess.run(  # noqa: S603
+                [
+                    binary,
+                    "-m",
+                    str(model_path),
+                    "-f",
+                    str(tone),
+                    "-oj",
+                    "-of",
+                    str(out_base),
+                    "-l",
+                    "ru",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError) as exc:
+            return f"не удалось запустить ({exc})"
+        if result.returncode != 0:
+            tail = (result.stderr or result.stdout or "").strip().splitlines()[-1:]
+            return f"код {result.returncode}: {tail[0][:120] if tail else 'без вывода'}"
+    return None
 
 
 def _capcut_checks() -> list[Check]:
@@ -184,7 +249,6 @@ def _python_package_checks() -> list[Check]:
     packages = [
         ("pycapcut", "P0: экспорт CapCut draft"),
         ("draftseam", "P0: fallback/патч draft"),
-        ("lxml", "P0: FCPXML"),
         ("cv2", "P0: детекция лица (fallback)"),
         ("mediapipe", "P0: линия глаз"),
         ("librosa", "P1: биты/сведение"),

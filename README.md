@@ -28,7 +28,7 @@ python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"   # установк�
 
 .venv/bin/pipeline doctor                    # проверка окружения (ffmpeg, whisper, pycapcut, LLM)
 .venv/bin/pipeline stages                    # этапы, версии, графы пайплайнов
-.venv/bin/pipeline run examples/edit/config.yaml --target mp4
+scripts/demo_pipeline.sh /tmp/blog-demo          # готовый сквозной прогон (P0+P1+P2)
 .venv/bin/pipeline regen --from work/<run>/edit/edit_plan.json --target capcut --version 9.5
 .venv/bin/pipeline convert --from project.fcpxml --to capcut --profile 9.5
 ```

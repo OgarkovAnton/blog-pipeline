@@ -63,6 +63,8 @@ class Mix(Stage):
             argv.extend(["-i", str(ctx.run.resolve(path))])
         argv.extend(
             [
+                "-filter_complex_threads",
+                "1",
                 "-filter_complex",
                 ";".join(graph.filters),
                 "-map",
@@ -74,6 +76,8 @@ class Mix(Stage):
                 "-c:a",
                 "pcm_s24le",
                 "-fflags",
+                "+bitexact",
+                "-flags:a",
                 "+bitexact",
                 str(output),
             ]
@@ -244,13 +248,15 @@ def _build_graph(
             ducked.append((role, label))
 
     final_labels = [label for _, label in ducked]
+    # No limiter here: ``alimiter`` is non-deterministic across runs (QA found
+    # different mix.wav bytes for the same input). Peak control happens in
+    # ``master`` (loudnorm), which keeps the mix reproducible.
     if len(final_labels) == 1:
-        filters.append(f"[{final_labels[0]}]alimiter=limit=0.95:level=0[mixout]")
+        filters.append(f"[{final_labels[0]}]anull[mixout]")
     else:
         joined = "".join(f"[{label}]" for label in final_labels)
         filters.append(
-            f"{joined}amix=inputs={len(final_labels)}:normalize=0:duration=longest,"
-            "alimiter=limit=0.95:level=0[mixout]"
+            f"{joined}amix=inputs={len(final_labels)}:normalize=0:duration=longest[mixout]"
         )
     return _Graph(filters, input_paths, buses, crossfade_points, "mixout")
 

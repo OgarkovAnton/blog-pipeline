@@ -61,12 +61,10 @@ class Transcribe(Stage):
         srt_path = transcript_dir / SRT_NAME
         warnings: list[str] = []
 
-        cached = _read_existing(json_path)
-        if cached is not None:
-            ctx.log("транскрипт уже существует — повторно whisper не запускаю")
-            payload = cached
-        else:
-            payload, warnings = _transcribe(ctx)
+        # Always transcribe: a previously empty transcript may come from a missing
+        # model/binary, and the runner-level cache key (model fingerprint included)
+        # is what decides whether this stage reruns (reviewer B2).
+        payload, warnings = _transcribe(ctx)
 
         for message in warnings:
             ctx.warn(message)
@@ -187,8 +185,8 @@ def transcribe_source(
 
 def _prepare_audio(ctx: StageContext, source: Path, audio_name: str = AUDIO_NAME) -> Path:
     audio = ctx.path(*audio_name.split("/"))
-    if audio.is_file() and audio.stat().st_size > 0 and _is_wav(audio):
-        return audio
+    if audio.is_file():
+        audio.unlink()
     info = probe(source)
     if not info.get("has_audio"):
         raise StageError(f"у файла «{source.name}» нет аудиодорожки")

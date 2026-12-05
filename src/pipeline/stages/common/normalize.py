@@ -20,7 +20,7 @@ from typing import Any
 from pipeline.contract import Stage, StageContext, StageReport
 from pipeline.errors import PlanError, StageError
 from pipeline.media.ffmpeg import loudness, probe
-from pipeline.media.process import engine_info
+from pipeline.media.process import engine_info, run_cmd
 from pipeline.registry import register
 from pipeline.stages.common.ingest import media_entries
 
@@ -35,6 +35,7 @@ class Normalize(Stage):
     name = "normalize"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
 
     def run(self, ctx: StageContext) -> StageReport:
         target_lufs, target_peak = _targets(ctx)
@@ -62,12 +63,14 @@ class Normalize(Stage):
                 status="skip",
             )
 
-        source = _source_audio(ctx)
+        program = _render_program_audio(ctx, plan)
+        source = program or _source_audio(ctx)
         if source is None:
             ctx.warn("аудио для нормализации не найдено — этап пропущен")
             return ctx.report(metrics={"target_lufs": target_lufs, "applied": False})
 
         measured = loudness(source)
+        program_is_temp = program is not None
         lufs_in = measured.get("lufs")
         true_peak = measured.get("true_peak")
         if measured.get("silent") or lufs_in is None:
@@ -98,6 +101,8 @@ class Normalize(Stage):
                 )
         gain = max(GAIN_MIN_DB, min(GAIN_MAX_DB, gain))
 
+        if program_is_temp:
+            program.unlink(missing_ok=True)
         changed = _apply_gain(plan, gain)
         if changed == 0:
             ctx.warn("в edit_plan нет сегментов с аудио — громкость не изменена")
@@ -111,7 +116,6 @@ class Normalize(Stage):
             source=_rel_or_name(ctx, source),
             segments=changed,
         )
-        ctx.save_plan(plan)
         if abs(gain) > 0.5:
             ctx.log(
                 f"громкость: {float(lufs_in):.1f} LUFS + {gain:+.1f} dB → {target_lufs:.1f} LUFS"
@@ -134,6 +138,88 @@ class Normalize(Stage):
             },
             engine=engine_info("ffmpeg", ["ffmpeg", "-version"]),
         )
+
+
+def _render_program_audio(ctx: StageContext, plan: dict[str, Any]) -> Path | None:
+    """Render the audible timeline (trims, speed, positions) to measure it.
+
+    Measuring the raw source over-estimates loudness: the edited timeline keeps
+    only parts of it (trimmed speech, ducked music), and normalising against the
+    source pushed P0 exports to −12.6 instead of −14 LUFS (QA report).
+    """
+    include_source_audio = _include_source_audio(plan)
+    segments: list[dict[str, Any]] = []
+    for track in plan.get("tracks") or []:
+        if track.get("muted"):
+            continue
+        kind = track.get("kind")
+        if kind == "audio" or (kind == "video" and include_source_audio):
+            segments.extend(track.get("segments") or [])
+    if not segments:
+        return None
+    sources: list[str] = []
+    for segment in segments:
+        if segment["src"] not in sources:
+            sources.append(segment["src"])
+    input_paths = [ctx.run.resolve(src) for src in sources]
+    if not all(path.is_file() for path in input_paths):
+        return None
+    index = {src: position for position, src in enumerate(sources)}
+    filters: list[str] = []
+    labels: list[str] = []
+    for position, segment in enumerate(segments):
+        speed = float(segment.get("speed", 1.0))
+        delay_ms = int(round(float(segment["timeline_in"]) * 1000))
+        volume = float(segment.get("volume_db", 0.0) or 0.0)
+        label = f"p{position}"
+        filters.append(
+            f"[{index[segment['src']]}:a]"
+            f"atrim=start={segment['src_in']:.6f}:end={segment['src_out']:.6f},"
+            "asetpts=PTS-STARTPTS,"
+            f"atempo={max(0.5, min(2.0, speed)):.6f},"
+            f"volume={volume:.2f}dB,"
+            f"adelay={delay_ms}:all=1,"
+            "aresample=48000"
+            f"[{label}]"
+        )
+        labels.append(f"[{label}]")
+    if len(labels) == 1:
+        filters.append(f"{labels[0]}anull[aout]")
+    else:
+        filters.append(
+            "".join(labels) + f"amix=inputs={len(labels)}:normalize=0,alimiter=limit=0.95[aout]"
+        )
+    output = ctx.ensure_dir("render") / "program_audio.wav"
+    command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+    for path in input_paths:
+        command.extend(["-i", str(path)])
+    command.extend(
+        [
+            "-filter_complex",
+            ";".join(filters),
+            "-map",
+            "[aout]",
+            "-c:a",
+            "pcm_s24le",
+            "-ar",
+            "48000",
+            str(output),
+        ]
+    )
+    try:
+        run_cmd(command, log=ctx.log)
+    except StageError as exc:
+        ctx.log(f"программный микс не отрендерен ({exc}) — измеряю исходник")
+        return None
+    return output
+
+
+def _include_source_audio(plan: dict[str, Any]) -> bool:
+    video_tracks = [track for track in plan.get("tracks") or [] if track.get("kind") == "video"]
+    explicit = [track.get("source_audio") for track in video_tracks if "source_audio" in track]
+    if explicit:
+        return any(bool(value) for value in explicit)
+    return str((plan.get("meta") or {}).get("kind") or "edit") == "edit"
 
 
 def _rel_or_name(ctx: StageContext, path: Path) -> str:
