@@ -1,6 +1,6 @@
 # Спек: окружение, плагины и софт
 
-> Статус: черновик. Дополняет `docs/specs/shared.md` и спеки пайплайнов.
+> Статус: черновик; развилки закрыты (2026-12-05). Дополняет `docs/specs/shared.md` и спеки пайплайнов.
 
 ## 1. Текущее состояние машины (проверено, установка выполнена)
 
@@ -15,6 +15,7 @@
 | makemyclip | **установлен** | `@makemyclip/editor@0.6.2`, бинарь `clip` в `/opt/homebrew/bin/clip` |
 | whisper.cpp (`whisper-cli`) | установлен (зависимость makemyclip) | `/opt/homebrew/bin/whisper-cli` |
 | whisper-модель | **скачивается** (`ggml-large-v3`, 1.3 ГБ из ~3 ГБ) | `~/.cache/whisper/ggml-large-v3.bin` |
+| CapCut desktop | **установлен** | 9.9.0 (bundle 301); draft: `~/Movies/CapCut/User Data/Projects/com.lveditor.draft` |
 | `pycapcut` | **не установлен** (ставится в venv, §2.1) | 0.0.4 |
 | `draftseam` | **не установлен** (fallback) | MIT, Python 3.12+ |
 
@@ -73,6 +74,7 @@ brew install aubio                 # (опция) CLI aubioonset/aubiotrack ка
 - [ ] `MAKEMYCLIP_WHISPER_MODEL` задан, модель скачана полностью.
 - [ ] `python -c "import pycapcut"` работает в venv.
 - [ ] `DEEPSEEK_API_KEY` задан (для LLM-этапов; P0 работает без него).
+- [ ] CapCut desktop 9.9.0 установлен; каталог `CAPCUT_DRAFT_DIR` существует.
 - [ ] `ffmpeg -filters | grep -E "loudnorm|sidechaincompress|acrossfade"` — фильтры P0/P1 доступны.
 - [ ] `python -c "import librosa"` работает (P1).
 - [ ] TTS/lip-sync-движки установлены и отвечают на smoke-запросе (P2, после выбора).
@@ -84,7 +86,7 @@ brew install aubio                 # (опция) CLI aubioonset/aubiotrack ка
 | `DEEPSEEK_API_KEY` | LLM-агенты (duplicate_pick, планирование) | для LLM-этапов |
 | `PIPELINE_WORK` | рабочая директория артефактов (по умолч. `./work`) | нет |
 | `MAKEMYCLIP_WHISPER_MODEL` | путь к ggml-модели whisper | **да** для транскрипции/субтитров |
-| `CAPCUT_DRAFT_DIR` | каталог проектов CapCut | да для экспорта в CapCut |
+| `CAPCUT_DRAFT_DIR` | каталог проектов CapCut: `~/Movies/CapCut/User Data/Projects/com.lveditor.draft` | да для экспорта в CapCut |
 | `TTS_ENGINE` | выбранный TTS-движок (`piper`/`xtts`/`silero`) | для P2 |
 | `LIPSYNC_MODEL` | выбранная lip-sync-модель (`wav2lip`/`sadtalker`/`echomimic`) | для P2 |
 | `AUDIO_TARGET_LUFS` | целевая громкость микса (по умолчанию `-14`) | нет |
@@ -94,8 +96,8 @@ brew install aubio                 # (опция) CLI aubioonset/aubiotrack ка
 export MAKEMYCLIP_WHISPER_MODEL="$HOME/.cache/whisper/ggml-large-v3.bin"
 ```
 
-Типичный путь каталога проектов CapCut на macOS:
-`~/Movies/CapCut/User Data/Projects/com.lveditor.draft` (уточнить на машине пользователя).
+Каталог проектов CapCut на этой машине (подтверждён 2026-12-05):
+`~/Movies/CapCut/User Data/Projects/com.lveditor.draft`.
 
 ## 5. Скачивание whisper-модели (в процессе)
 
@@ -110,7 +112,7 @@ curl -sS -L --fail -C - -o ~/.cache/whisper/ggml-large-v3.bin \
 - Докачка: `curl -C -` (при обрыве просто перезапустить ту же команду).
 - Проверка готовности: файл должен быть ~2.95 ГБ; затем `clip doctor` должен показать все ✓.
 
-## 6. Открытые вопросы
+## 6. Решения (2026-12-05)
 
 **Whisper-модель — решено**: `ggml-large-v3` (~3 ГБ). Скачивается фоном в `~/.cache/whisper/ggml-large-v3.bin` (лог `~/.cache/whisper/download.log`), докачка через `curl -C -`.
 Переменная задана в `~/.zshrc` и `~/.zprofile`:
@@ -118,6 +120,7 @@ curl -sS -L --fail -C - -o ~/.cache/whisper/ggml-large-v3.bin \
 export MAKEMYCLIP_WHISPER_MODEL="$HOME/.cache/whisper/ggml-large-v3.bin"
 ```
 
-Прочее:
-- Каталог проектов CapCut на этой машине (`CAPCUT_DRAFT_DIR`) — уточнить фактический путь.
-- TTS и lip-sync модели для P2 — см. `docs/specs/pipelines/ai-avatar.md` §9 (блокируют P2).
+**Прочее — решено (2026-12-05):**
+- `CAPCUT_DRAFT_DIR` = `~/Movies/CapCut/User Data/Projects/com.lveditor.draft` (подтверждён).
+- TTS-движок и lip-sync-модель — bake-off на прототипе (Piper/Silero/XTTS v2; SadTalker старт,
+  сравнение с Wav2Lip/EchoMimic/LivePortrait), см. `docs/specs/pipelines/ai-avatar.md` §9.
