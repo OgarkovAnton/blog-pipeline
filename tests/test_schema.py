@@ -69,3 +69,8 @@ def test_minimum_is_enforced() -> None:
 def test_nested_defaults() -> None:
     value, _ = _schema().validate({"nested": {}})
     assert value["nested"]["depth"] == 3
+
+
+def test_nested_unknown_keys_warn() -> None:
+    _, warnings = _schema().validate({"nested": {"depth": 5, "typo": 1}})
+    assert any("nested" in warning and "typo" in warning for warning in warnings)

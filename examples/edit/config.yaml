@@ -1,0 +1,16 @@
+# P0: редактирование видео (docs/specs/pipelines/video-editing.md).
+# `inputs` — относительно каталога этого файла.
+schema_version: 1
+pipeline:
+  kind: edit
+inputs:
+  - media/
+common:
+  work_dir: ../../work      # относительно cwd (docs/specs/shared.md §8)
+  keep_intermediate: true
+llm:
+  enabled: false            # P0 полностью офлайнен; true — смысловой отбор дублей
+export:
+  target: capcut            # capcut | fcpxml | edl | mp4
+edit:
+  behavior_file: editing_behavior.yaml

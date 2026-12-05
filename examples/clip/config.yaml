@@ -1,0 +1,14 @@
+# P1: сведение музыки + клип (docs/specs/pipelines/music-clip.md).
+schema_version: 1
+pipeline:
+  kind: clip
+inputs:
+  - media/
+common:
+  work_dir: ../../work
+llm:
+  enabled: false
+export:
+  target: mp4              # mp4 | capcut
+clip:
+  behavior_file: clip_behavior.yaml

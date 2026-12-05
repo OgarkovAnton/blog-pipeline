@@ -1,0 +1,26 @@
+# Рабочие дефолты — docs/specs/pipelines/music-clip.md §8.
+version: 1
+export:
+  target: mp4
+mix:
+  roles:
+    voice: ["voice_*.wav"]
+    music: ["track_*.mp3"]
+    instrumental: ["inst_*.wav"]
+    sfx: ["sfx_*.wav"]
+  targets_lufs: {voice: -16, music: -20, instrumental: -20, sfx: -24}
+  ducking: {depth_db: -18, attack_ms: 20, release_ms: 300}
+  crossfade: {enabled: true, sec: 0.8}
+  eq_compression: {enabled: false}
+  master: {target_lufs: -14, true_peak_dbtp: -1}
+beat:
+  engine: librosa
+  min_confidence: 0.6
+  cut_quantization: downbeat
+clip:
+  duration_sec: auto
+  min_shot_sec: 1.0
+  min_beats_per_shot: 2
+  speed_ramp: {enabled: false}
+  transitions: {kind: dissolve, duration_sec: 0.2}
+  captions: {enabled: true, style: srt}

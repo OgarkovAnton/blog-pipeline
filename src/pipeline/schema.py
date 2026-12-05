@@ -2,8 +2,9 @@
 
 Behaviour files (``editing_behavior.yaml``, ``clip_behavior.yaml``,
 ``avatar_behavior.yaml``) and the shared run config are validated with the same
-small helper: defaults are applied, unknown keys produce warnings, wrong types
-raise :class:`pipeline.errors.ConfigError` with a dotted path.
+small helper: defaults are applied (including nested ones), unknown keys produce
+warnings, wrong types raise :class:`pipeline.errors.ConfigError` with a dotted
+path.
 """
 
 from __future__ import annotations
@@ -48,11 +49,15 @@ class Schema:
                 if spec.required and spec.default is MISSING:
                     raise ConfigError(f"{_label(child_path)}: обязательный параметр не задан")
                 if spec.default is not MISSING:
-                    result[key] = _materialise_default(spec, child_path)
+                    value, nested_warnings = _materialise_default(spec, child_path)
+                    result[key] = value
+                    warnings.extend(nested_warnings)
                 elif spec.required:
                     result[key] = None
                 continue
-            result[key] = _validate_field(spec, data[key], child_path)
+            value, nested_warnings = _validate_field(spec, data[key], child_path)
+            result[key] = value
+            warnings.extend(nested_warnings)
         if self.allow_extra:
             for key in data:
                 if key not in self.fields:
@@ -68,56 +73,59 @@ def _copy(value: Any) -> Any:
     return value
 
 
-def _materialise_default(spec: Field, path: str) -> Any:
+def _materialise_default(spec: Field, path: str) -> tuple[Any, list[str]]:
     """Copy a default and expand nested defaults (schemas inside defaults)."""
     value = _copy(spec.default)
     if spec.type == "dict" and spec.fields is not None:
-        return spec.fields.validate(value, path)[0]
+        return spec.fields.validate(value, path)
     if spec.type == "list" and spec.items is not None and spec.items.fields is not None:
-        return [
-            spec.items.validate(_copy(item), f"{path}[{index}]")[0]
-            for index, item in enumerate(value)
-        ]
-    return value
+        items: list[Any] = []
+        warnings: list[str] = []
+        for index, item in enumerate(value):
+            item_value, item_warnings = spec.items.validate(_copy(item), f"{path}[{index}]")
+            items.append(item_value)
+            warnings.extend(item_warnings)
+        return items, warnings
+    return value, []
 
 
 def _label(path: str) -> str:
     return path or "конфиг"
 
 
-def _validate_field(spec: Field, value: Any, path: str) -> Any:
+def _validate_field(spec: Field, value: Any, path: str) -> tuple[Any, list[str]]:
     if value is None:
         if spec.nullable:
-            return None
+            return None, []
         raise ConfigError(f"{_label(path)}: ожидалось значение {_type_name(spec.type)}")
     if spec.type == "any":
-        return value
+        return value, []
     if spec.type == "dict":
         if not isinstance(value, dict):
             raise ConfigError(f"{_label(path)}: ожидался объект")
         if spec.fields is not None:
-            return spec.fields.validate(value, path)[0]
-        return dict(value)
+            return spec.fields.validate(value, path)
+        return dict(value), []
     if spec.type == "list":
         if not isinstance(value, (list, tuple)):
             raise ConfigError(f"{_label(path)}: ожидался список")
-        items = []
+        items: list[Any] = []
+        warnings: list[str] = []
         for index, item in enumerate(value):
             item_path = f"{path}[{index}]"
-            if spec.items is not None:
-                if spec.items.fields:
-                    if not isinstance(item, dict):
-                        raise ConfigError(f"{_label(item_path)}: ожидался объект")
-                    items.append(spec.items.validate(item, item_path)[0])
-                else:
-                    items.append(item)
+            if spec.items is not None and spec.items.fields:
+                if not isinstance(item, dict):
+                    raise ConfigError(f"{_label(item_path)}: ожидался объект")
+                item_value, item_warnings = spec.items.validate(item, item_path)
+                items.append(item_value)
+                warnings.extend(item_warnings)
             else:
                 items.append(item)
-        return items
+        return items, warnings
     if spec.type == "bool":
         if not isinstance(value, bool):
             raise ConfigError(f"{_label(path)}: ожидалось true/false")
-        return value
+        return value, []
     if spec.type in ("int", "float", "number"):
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             raise ConfigError(f"{_label(path)}: ожидалось число")
@@ -126,7 +134,7 @@ def _validate_field(spec: Field, value: Any, path: str) -> Any:
             raise ConfigError(f"{_label(path)}: значение {number} меньше {spec.minimum}")
         if spec.maximum is not None and number > spec.maximum:
             raise ConfigError(f"{_label(path)}: значение {number} больше {spec.maximum}")
-        return number
+        return number, []
     if spec.type == "str":
         if not isinstance(value, str):
             raise ConfigError(f"{_label(path)}: ожидалась строка")
@@ -137,7 +145,7 @@ def _validate_field(spec: Field, value: Any, path: str) -> Any:
             )
         if spec.minimum is not None and len(text) < spec.minimum:
             raise ConfigError(f"{_label(path)}: строка короче {int(spec.minimum)} символов")
-        return text
+        return text, []
     raise ConfigError(f"{_label(path)}: неизвестный тип схемы {spec.type!r}")
 
 
