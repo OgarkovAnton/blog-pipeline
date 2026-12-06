@@ -1,0 +1,30 @@
+# Дефолты операционного профиля (ai-avatar.md §9); движки TTS/lip-sync — bake-off.
+version: 1
+export:
+  target: mp4
+script:
+  enabled: true
+  model: deepseek-chat
+  max_duration_sec: 60
+  emphasis: true
+tts:
+  engine: piper             # piper | silero | xtts
+  voice: ru_RU-irina-medium
+  speed: 1.0
+  sample_rate: 48000
+lipsync:
+  model: sadtalker          # sadtalker | wav2lip | echomimic | liveportrait
+  fps: 30
+  max_offset_ms: 80
+compose:
+  width: 1080
+  height: 1920
+  fps: 30
+  fit: cover
+  zoom: {enabled: false, amount: 0.05}
+  breathing: false
+captions:
+  enabled: false
+  style: srt
+audio:
+  target_lufs: -14

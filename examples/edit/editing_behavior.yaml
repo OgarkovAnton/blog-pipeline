@@ -1,0 +1,52 @@
+# Рабочие дефолты — docs/specs/capcut-editing.md §4.
+version: 1
+export:
+  target: capcut
+  capcut:
+    version_profile: "9.5"
+  fcpxml:
+    version: "1.9"
+    target: final-cut-pro
+cut:
+  mode: transcript
+  min_segment_sec: 1.0
+  keep_tail_sec: 0.25
+silence:
+  noise_db: -35
+  min_silence_sec: 0.4
+duplicate_pick:
+  strategy: clarity_and_splice
+  audio_clarity:
+    min_snr_db: 12
+    reject_clipping: true
+  splice_quality:
+    min_match_score: 0.6
+    prefer_continuity: true
+  keep_rejected: true
+  rejected_track_mode: mute_adjacent
+  llm: deepseek-chat
+eye_line:
+  enabled: true
+  method: single_face
+  detector: mediapipe_short_range
+  sample_frames_per_cut: 3
+  max_shift_percent: 25
+transitions:
+  kind: dissolve
+  duration_sec: 0.3
+  eye_line_aware: true
+audio:
+  target_lufs: -14
+  music:
+    ducking_db: -18
+    fade_in_out_sec: 0.5
+speed:
+  factor: 1.05
+  apply_to: [video, audio]
+overlays:
+  enabled: false
+  items: []
+captions:
+  style: capcut_text_track
+  font: Arial
+  position: bottom

@@ -1,0 +1,16 @@
+# P2.1: AI-аватар, говорящая голова (docs/specs/pipelines/ai-avatar.md).
+schema_version: 1
+pipeline:
+  kind: avatar
+inputs:
+  - script.md
+  - avatar.png
+  - background.png
+common:
+  work_dir: ../../work
+llm:
+  enabled: true             # разметка сценария; без ключа — детерминированное разбиение
+export:
+  target: mp4
+avatar:
+  behavior_file: avatar_behavior.yaml
