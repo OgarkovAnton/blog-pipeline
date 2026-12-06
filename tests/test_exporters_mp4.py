@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 from pathlib import Path
 from types import SimpleNamespace
@@ -90,3 +91,15 @@ def _probe_duration(path: Path) -> float:
         check=True,
     )
     return float(result.stdout.strip())
+
+
+def test_render_is_deterministic(tmp_path, media_file) -> None:
+    run = RunDir.create(tmp_path / "work", "edit")
+    mapping = run.link_inputs([media_file])
+    ctx = StageContext(run=run, config=_config(), stage_name="export_mp4", kind="edit")
+    plan = _plan(mapping[0]["path"])
+    first = Mp4Exporter().render(plan, ctx, options={"name": "a.mp4"})
+    second = Mp4Exporter().render(plan, ctx, options={"name": "b.mp4"})
+    digest_first = hashlib.sha256((run.root / first.artifacts[0].path).read_bytes()).hexdigest()
+    digest_second = hashlib.sha256((run.root / second.artifacts[0].path).read_bytes()).hexdigest()
+    assert digest_first == digest_second

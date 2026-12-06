@@ -27,7 +27,7 @@ from pipeline.contract import Artifact, StageContext
 from pipeline.editplan import media_sources, timeline_duration, tracks_of_kind
 from pipeline.errors import StageError
 from pipeline.exporters.base import Exporter, ExportResult, register_exporter
-from pipeline.media.ffmpeg import probe
+from pipeline.media.ffmpeg import loudness, probe
 from pipeline.media.process import engine_info, require_binary, run_cmd
 
 
@@ -122,8 +122,27 @@ class Mp4Exporter(Exporter):
             target_peak = float(audio_targets.get("true_peak_dbtp", -1.0)) - 0.5
             # Trim the loudnorm tail padding so audio length matches the timeline.
             timeline_end = timeline_duration(plan)
+            measured = _measure_mix(ctx, input_paths, audio_filters)
+            pre_limiter = ""
+            if measured:
+                needed_gain = target_lufs - float(measured["lufs"])
+                peak_room = target_peak - float(measured["true_peak"])
+                if needed_gain > peak_room + 0.5:
+                    # Peaks block the loudness target: tame them deterministically
+                    # (alimiter is deterministic; sidechaincompress was not).
+                    ceiling_db = target_peak - needed_gain - 1.0
+                    ceiling = max(0.05, min(0.9, 10 ** (ceiling_db / 20.0)))
+                    pre_limiter = f"alimiter=limit={ceiling:.3f}:level=false,"
+            params = (
+                f"I={target_lufs:g}:TP={target_peak:g}:LRA=11:"
+                f"measured_I={measured['lufs']:g}:measured_TP={measured['true_peak']:g}:"
+                f"measured_LRA={measured['lra']:g}:"
+                f"measured_thresh={measured.get('threshold', -70.0):g}:offset=0:linear=false"
+                if measured
+                else f"I={target_lufs:g}:TP={target_peak:g}:LRA=11"
+            )
             audio_filters.append(
-                f"[aout]loudnorm=I={target_lufs:g}:TP={target_peak:g}:LRA=11,"
+                f"[aout]{pre_limiter}loudnorm={params},"
                 f"atrim=end={timeline_end:.6f},asetpts=PTS-STARTPTS[aout_norm]"
             )
             audio_output = "[aout_norm]"
@@ -166,7 +185,12 @@ class Mp4Exporter(Exporter):
             warnings.append(
                 "переходы не встроены в mp4 — они сохраняются в CapCut/FCPXML-адаптерах"
             )
-        if plan.get("captions"):
+        text_styles = {
+            str(track.get("caption_style"))
+            for track in plan.get("tracks") or []
+            if track.get("kind") == "text"
+        }
+        if plan.get("captions") and "burned" in text_styles:
             warnings.append("субтитры не выжжены в mp4 (стиль burned — задача адаптера captions)")
 
         artifact = Artifact(path=ctx.rel(output_path), role="video", meta={"format": "mp4"})
@@ -235,7 +259,9 @@ def _build_command(
     command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for path in input_paths:
         command.extend(["-i", str(path)])
-    command.extend(["-filter_complex", ";".join(filters), "-map", "[vout]"])
+    command.extend(
+        ["-filter_complex_threads", "1", "-filter_complex", ";".join(filters), "-map", "[vout]"]
+    )
     if with_audio:
         command.extend(["-map", audio_output, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"])
     else:
@@ -252,10 +278,48 @@ def _build_command(
             "yuv420p",
             "-movflags",
             "+faststart",
+            "-fflags",
+            "+bitexact",
+            "-flags:a",
+            "+bitexact",
             str(output_path),
         ]
     )
     return command
+
+
+def _measure_mix(
+    ctx: StageContext, input_paths: list[Any], audio_filters: list[str]
+) -> dict[str, Any] | None:
+    """Render the audio mix once and measure it for the loudnorm second pass."""
+    temp = ctx.ensure_dir("render") / "export_audio.wav"
+    command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
+    for path in input_paths:
+        command.extend(["-i", str(path)])
+    command.extend(
+        [
+            "-filter_complex",
+            ";".join(audio_filters),
+            "-map",
+            "[aout]",
+            "-c:a",
+            "pcm_s24le",
+            "-ar",
+            "48000",
+            str(temp),
+        ]
+    )
+    try:
+        run_cmd(command, log=ctx.log)
+        measured = loudness(temp)
+    except StageError as exc:
+        ctx.log(f"mp4: не удалось измерить микс ({exc}) — loudnorm одним проходом")
+        return None
+    finally:
+        temp.unlink(missing_ok=True)
+    if measured.get("silent") or measured.get("lufs") is None:
+        return None
+    return measured
 
 
 def _default_name(kind: str) -> str:

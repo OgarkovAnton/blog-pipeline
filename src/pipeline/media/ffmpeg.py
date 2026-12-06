@@ -180,6 +180,7 @@ def loudness(path: str | Path) -> dict[str, Any]:
     lufs = _db(raw_lufs)
     true_peak = _db(payload.get("input_tp"))
     lra = _db(payload.get("input_lra"))
+    threshold = _db(payload.get("input_thresh"))
     if lufs is None:
         if raw_lufs is not None:
             return {"lufs": None, "true_peak": None, "lra": 0.0, "silent": True}
@@ -190,6 +191,7 @@ def loudness(path: str | Path) -> dict[str, Any]:
         "lufs": round(lufs, 2),
         "true_peak": round(true_peak, 2),
         "lra": round(lra, 2) if lra is not None else 0.0,
+        "threshold": round(threshold, 2) if threshold is not None else -70.0,
         "silent": False,
     }
 
