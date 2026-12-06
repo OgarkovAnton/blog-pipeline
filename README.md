@@ -103,12 +103,15 @@ scripts/demo_pipeline.sh /tmp/demo --kind edit   # только один пай�
 | scenedetect | `.venv` | `shot_select` |
 | pycapcut 0.0.4, draftseam | `.venv` | `export_capcut`, fallback |
 | Piper + голос `ru_RU-irina-medium` | `/opt/homebrew/bin/piper`, `~/.local/share/piper/` (`TTS_ENGINE=piper`, `TTS_VOICE_PATH`) | `tts` |
+| Wav2Lip (`wav2lip_gan.pth` + s3fd) + `.venv-ml` (Python 3.11, torch 2.5) | `~/.local/share/wav2lip/` (`LIPSYNC_MODEL=wav2lip`, `LIPSYNC_CMD=.../run.sh {portrait} {voice} {output}`) | `lipsync` |
 | ffmpeg/ffprobe 9.1, `whisper-cli`, `clip` | `/opt/homebrew/bin` | все этапы |
 
 Установка (пример): `.venv/bin/pip install mediapipe librosa soundfile "scenedetect[opencv]" piper-tts`,
 модель лица — `blaze_face_short_range.tflite` из mediapipe-models, голос Piper — из
-`rhasspy/piper-voices` (`ru/ru_RU/irina/medium`). Lip-sync-модель (`LIPSYNC_MODEL`) пока не
-установлена: этап `lipsync` собирает статичный портрет с предупреждением.
+`rhasspy/piper-voices` (`ru/ru_RU/irina/medium`). Wav2Lip живёт вне репозитория
+(`~/.local/share/wav2lip/`), его код и веса **некоммерческие** — для публикации нужна
+проверка лицензии; этап `lipsync` при отсутствии движка собирает статичный портрет с
+предупреждением, поэтому офлайн-режим P2 без модели остаётся рабочим.
 
 ### Тесты и линтеры
 
