@@ -161,32 +161,44 @@ def _whisper_checks() -> list[Check]:
 
 
 def _whisper_smoke(model_path: Path) -> str | None:
-    """0.5-second tone through whisper-cli: catches broken models/Metal backends."""
+    """Short *speech* sample through whisper-cli: catches broken models/Metal builds.
+
+    A tone is not used on purpose — whisper hallucinates/repeats on silence and a
+    smoke check must finish in seconds. Without a TTS voice the smoke is skipped.
+    """
     import tempfile
 
     binary = shutil.which("whisper-cli")
-    if binary is None:
+    voice = _russian_voice()
+    if binary is None or voice is None:
         return None
     with tempfile.TemporaryDirectory(prefix="pipeline-doctor-") as tmp:
-        tone = Path(tmp) / "tone.wav"
+        aiff = Path(tmp) / "smoke.aiff"
+        wav = Path(tmp) / "smoke.wav"
         out_base = Path(tmp) / "smoke"
         try:
-            subprocess.run(  # noqa: S603 - fixed binaries, no user input
+            say = subprocess.run(  # noqa: S603 - fixed binary
+                ["say", "-v", voice, "-o", str(aiff), "Проверка модели."],
+                capture_output=True,
+                timeout=30,
+                check=False,
+            )
+            if say.returncode != 0 or not aiff.is_file():
+                return None
+            subprocess.run(  # noqa: S603 - fixed binaries
                 [
                     "ffmpeg",
                     "-y",
                     "-hide_banner",
                     "-loglevel",
                     "error",
-                    "-f",
-                    "lavfi",
                     "-i",
-                    "sine=frequency=440:duration=0.5",
+                    str(aiff),
                     "-ar",
                     "16000",
                     "-ac",
                     "1",
-                    str(tone),
+                    str(wav),
                 ],
                 capture_output=True,
                 timeout=30,
@@ -198,23 +210,39 @@ def _whisper_smoke(model_path: Path) -> str | None:
                     "-m",
                     str(model_path),
                     "-f",
-                    str(tone),
+                    str(wav),
                     "-oj",
                     "-of",
                     str(out_base),
                     "-l",
                     "ru",
+                    "-np",
                 ],
                 capture_output=True,
                 text=True,
-                timeout=120,
+                timeout=90,
                 check=False,
             )
+        except subprocess.TimeoutExpired:
+            return "таймаут smoke-прогона (модель/движок завис)"
         except (OSError, subprocess.SubprocessError) as exc:
             return f"не удалось запустить ({exc})"
         if result.returncode != 0:
             tail = (result.stderr or result.stdout or "").strip().splitlines()[-1:]
             return f"код {result.returncode}: {tail[0][:120] if tail else 'без вывода'}"
+    return None
+
+
+def _russian_voice() -> str | None:
+    try:
+        result = subprocess.run(  # noqa: S603 - fixed binary
+            ["say", "-v", "?"], capture_output=True, text=True, timeout=15, check=False
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    for line in result.stdout.splitlines():
+        if "ru_RU" in line:
+            return line.split()[0]
     return None
 
 

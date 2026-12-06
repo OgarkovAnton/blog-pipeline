@@ -28,12 +28,23 @@ cd "$OUT"
 echo "== демо в $OUT =="
 quote_ffmpeg() { ffmpeg -y -hide_banner -loglevel error "$@"; }
 
-# --- P0: 6 s talking-head-ish source (video + tone bursts) -------------------
+# --- P0: talking-head-ish source: real RU speech when macOS `say` has a RU voice
 echo "→ генерирую исходники P0"
-quote_ffmpeg -f lavfi -i "testsrc=size=640x360:rate=30:duration=6" \
-  -f lavfi -i "sine=frequency=220:duration=6" \
-  -af "volume='if(lt(mod(t,2),1.2),0.6,0.02)':eval=frame" \
-  -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$OUT/media/speech.mp4"
+SPEECH_WAV="$OUT/media/speech.wav"
+RU_VOICE="$(say -v '?' 2>/dev/null | awk '/ru_RU/ {print $1; exit}')"
+if [[ -n "$RU_VOICE" ]]; then
+  say -v "$RU_VOICE" -o "$OUT/media/speech.aiff" \
+    "Привет! Это демонстрация пайплайна. Сегодня мы проверяем нарезку, дубли и субтитры. Короткая запись для теста."
+  quote_ffmpeg -i "$OUT/media/speech.aiff" -ar 48000 -ac 1 "$SPEECH_WAV"
+  SPEECH_DUR="$(ffprobe -v error -show_entries format=duration -of default=nw=1:nk=1 "$SPEECH_WAV")"
+  quote_ffmpeg -f lavfi -i "testsrc=size=640x360:rate=30:duration=$SPEECH_DUR" \
+    -i "$SPEECH_WAV" -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$OUT/media/speech.mp4"
+else
+  quote_ffmpeg -f lavfi -i "testsrc=size=640x360:rate=30:duration=6" \
+    -f lavfi -i "sine=frequency=220:duration=6" \
+    -af "volume='if(lt(mod(t,2),1.2),0.6,0.02)':eval=frame" \
+    -c:v libx264 -pix_fmt yuv420p -c:a aac -shortest "$OUT/media/speech.mp4"
+fi
 
 cat > "$OUT/edit.yaml" <<YAML
 schema_version: 1
@@ -48,6 +59,9 @@ llm:
   enabled: false
 export:
   target: mp4
+edit:
+  captions:
+    style: srt
 YAML
 
 # --- P1: video + voice/music tracks -----------------------------------------
@@ -71,6 +85,9 @@ llm:
   enabled: false
 export:
   target: mp4
+clip:
+  captions:
+    enabled: false        # синтетические тоны: лирику/речь не проверяем
 YAML
 
 # --- P2: script + portrait + background -------------------------------------
