@@ -304,9 +304,37 @@ def _env_checks() -> list[Check]:
             "задан" if has_key else "не задан — LLM-этапы деградируют (P0 работает без LLM)",
         )
     )
-    for name in ("TTS_ENGINE", "LIPSYNC_MODEL"):
-        value = os.environ.get(name, "").strip()
-        checks.append(Check(name, "ok" if value else "warn", value or "не задан (нужно для P2)"))
+    engine = os.environ.get("TTS_ENGINE", "").strip()
+    checks.append(
+        Check("TTS_ENGINE", "ok" if engine else "warn", engine or "не задан (нужно для P2)")
+    )
+    model = os.environ.get("LIPSYNC_MODEL", "").strip()
+    if not model:
+        checks.append(Check("LIPSYNC_MODEL", "warn", "не задан — lipsync собирает заглушку"))
+    else:
+        command = os.environ.get("LIPSYNC_CMD", "").strip()
+        if command:
+            executable = command.split()[0]
+            exists = Path(os.path.expanduser(executable)).is_file()
+            checks.append(
+                Check(
+                    "lip-sync",
+                    "ok" if exists else "warn",
+                    f"{model}: {executable}"
+                    if exists
+                    else f"{model}: LIPSYNC_CMD не найден ({executable})",
+                    "проверьте LIPSYNC_CMD/модель (docs/specs/environment.md §2.3)",
+                )
+            )
+        else:
+            found = shutil.which(model)
+            checks.append(
+                Check(
+                    "lip-sync",
+                    "ok" if found else "warn",
+                    f"{model}: {found}" if found else f"{model}: бинарь не найден в PATH",
+                )
+            )
     return checks
 
 
