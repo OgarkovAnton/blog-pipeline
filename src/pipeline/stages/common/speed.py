@@ -70,8 +70,7 @@ class Speed(Stage):
             for segment in track.get("segments") or []:
                 segment["speed"] = round(float(segment.get("speed", 1.0)) * factor, 6)
                 changed += 1
-            if track.get("kind") == "video":
-                _retime_track(track)
+            _retime_track(track)
 
         applied.append(MARKER)
         meta["speed"] = {"factor": factor, "apply_to": apply_to, "segments": changed}

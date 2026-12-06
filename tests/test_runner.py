@@ -128,3 +128,15 @@ def test_warnings_make_partial(edit_config, fake_stages, monkeypatch) -> None:
     assert outcome.exit_code == 3
     assert outcome.status == "partial"
     assert any("предупреждение теста" in warning for warning in outcome.warnings)
+
+
+def test_input_change_creates_new_run(edit_config, fake_stages, monkeypatch) -> None:
+    first = runner_mod.run_pipeline(_config(edit_config), fresh=True, echo=lambda message: None)
+    config = _config(edit_config)
+    second_input = config.inputs[0].parent / "second.mov"
+    second_input.write_bytes(b"another source")
+    config.inputs = config.inputs + [second_input]
+    messages: list[str] = []
+    second = runner_mod.run_pipeline(config, echo=messages.append)
+    assert second.run.run_id != first.run.run_id
+    assert any("набор входов изменился" in message for message in messages)

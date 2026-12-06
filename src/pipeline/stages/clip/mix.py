@@ -3,9 +3,10 @@
 One ffmpeg ``filter_complex`` pass does everything: every track is resampled to
 48 kHz stereo and gain-staged to the LUFS target of its role, fragments of one
 role are joined with ``acrossfade`` when there is more than one, music is ducked
-under voice with ``sidechaincompress`` and the buses are summed with ``amix``.
-The result is a deterministic 48 kHz / 24-bit PCM wav; ``mix/mix_report.json``
-records what was done and what came out.
+under voice with a time-gated ``volume`` envelope derived from the voice activity
+(``sidechaincompress`` is non-deterministic across runs, so it is not used) and
+the buses are summed with ``amix``. The result is a deterministic 48 kHz /
+24-bit PCM wav; ``mix/mix_report.json`` records what was done and what came out.
 """
 
 from __future__ import annotations
@@ -23,6 +24,38 @@ SAMPLE_RATE = 48000
 MAX_GAIN_DB = 30.0
 DUCK_RATIO = 20.0
 MUSIC_ROLES = ("music", "instrumental")
+MAX_DUCK_EXPRESSION_CHARS = 4000
+
+
+def _voice_activity(
+    ctx: StageContext, tracks: list[dict[str, Any]], warnings: list[str]
+) -> list[tuple[float, float]]:
+    """Speech intervals of the first voice track (deterministic silencedetect)."""
+    from pipeline.media.ffmpeg import silences
+
+    voice = next((track for track in tracks if track.get("role") == "voice"), None)
+    if voice is None:
+        return []
+    path = ctx.run.resolve(str(voice.get("path")))
+    duration = float(voice.get("duration_sec") or 0.0)
+    if not path.is_file() or duration <= 0:
+        return []
+    try:
+        gaps = silences(path, -35.0, 0.3)
+    except StageError as exc:
+        warnings.append(f"ducking: анализ речи недоступен ({exc})")
+        return []
+    speech: list[tuple[float, float]] = []
+    cursor = 0.0
+    for start, end in sorted(gaps):
+        start = max(0.0, float(start))
+        end = min(duration, float(end))
+        if start - cursor >= 0.15:
+            speech.append((round(cursor, 3), round(start, 3)))
+        cursor = max(cursor, end)
+    if duration - cursor >= 0.15:
+        speech.append((round(cursor, 3), round(duration, 3)))
+    return speech
 
 
 @register
@@ -53,7 +86,14 @@ class Mix(Stage):
 
         crossfade = behavior.get("crossfade") or {}
         ducking = behavior.get("ducking") or {}
-        graph = _build_graph(tracks, crossfade=crossfade, ducking=ducking, warnings=warnings)
+        speech = _voice_activity(ctx, tracks, warnings)
+        graph = _build_graph(
+            tracks,
+            crossfade=crossfade,
+            ducking=ducking,
+            warnings=warnings,
+            speech=speech,
+        )
         if not graph.input_paths:
             raise StageError("не удалось собрать ни одного аудиобуса для микса")
 
@@ -107,7 +147,11 @@ class Mix(Stage):
                 for track in tracks
             ],
             "crossfades": graph.crossfades,
-            "ducking": _ducking_report(tracks, ducking),
+            "ducking": {
+                **_ducking_report(tracks, ducking),
+                "method": "gated_volume",
+                "speech_intervals": len(speech),
+            },
             "output": {
                 "path": ctx.rel(output),
                 "duration_sec": round(duration, 3),
@@ -177,6 +221,7 @@ def _build_graph(
     crossfade: dict[str, Any],
     ducking: dict[str, Any],
     warnings: list[str],
+    speech: list[tuple[float, float]] | None = None,
 ) -> _Graph:
     """Per-role chains → buses → ducking → final mix label."""
     filters: list[str] = []
@@ -229,21 +274,33 @@ def _build_graph(
             )
             buses.append((role, bus_label))
 
-    # Ducking: music/instrumental buses are compressed by the voice bus.
+    # Ducking: music/instrumental buses get a static gain while the voice speaks.
+    # A time-gated ``volume`` envelope is deterministic; ``sidechaincompress``
+    # produced different bytes for the same input (review/recheck finding).
     voice = next((label for role, label in buses if role == "voice"), None)
     depth = float(ducking.get("depth_db", -18.0))
+    speech = list(speech or [])
     ducked: list[tuple[str, str]] = []
     for role, label in buses:
-        if role in MUSIC_ROLES and voice is not None and depth < 0:
+        if role in MUSIC_ROLES and voice is not None and depth < 0 and speech:
             ducked_label = f"{_label(role)}_duck"
-            threshold = _duck_threshold(tracks, warnings, abs(depth))
-            filters.append(
-                f"[{label}][{voice}]sidechaincompress="
-                f"threshold={threshold:.6f}:ratio={DUCK_RATIO:g}:"
-                f"attack={float(ducking.get('attack_ms', 20.0)):g}:"
-                f"release={float(ducking.get('release_ms', 300.0)):g}:makeup=1[{ducked_label}]"
-            )
-            ducked.append((role, ducked_label))
+            gain = 10 ** (depth / 20.0)
+            enable = "+".join(f"between(t,{start:.3f},{end:.3f})" for start, end in speech)
+            if len(enable) <= MAX_DUCK_EXPRESSION_CHARS:
+                filters.append(
+                    f"[{label}]volume=volume='if(gt({enable},0),{gain:.6f},1)':eval=frame"
+                    f"[{ducked_label}]"
+                )
+                ducked.append((role, ducked_label))
+            else:
+                warnings.append(
+                    f"ducking: слишком дробная речь — музыка приглушена постоянно ({depth:.1f} dB)"
+                )
+                filters.append(f"[{label}]volume={gain:.6f}[{ducked_label}]")
+                ducked.append((role, ducked_label))
+        elif role in MUSIC_ROLES and voice is not None and depth < 0 and not speech:
+            warnings.append("ducking не применён: в voice-дорожке не найдено речи")
+            ducked.append((role, label))
         else:
             ducked.append((role, label))
 

@@ -31,6 +31,7 @@ class ExportCapcut(Stage):
     name = "export_capcut"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
 
     def run(self, ctx: StageContext) -> StageReport:
         return _run_exporter(ctx, "capcut")
@@ -41,6 +42,7 @@ class ExportFcpxml(Stage):
     name = "export_fcpxml"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
 
     def run(self, ctx: StageContext) -> StageReport:
         return _run_exporter(ctx, "fcpxml")
@@ -51,6 +53,7 @@ class ExportEdl(Stage):
     name = "export_edl"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
 
     def run(self, ctx: StageContext) -> StageReport:
         return _run_exporter(ctx, "edl")

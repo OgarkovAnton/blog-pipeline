@@ -150,7 +150,7 @@ def _whisper_checks() -> list[Check]:
             size_gb = model_path.stat().st_size / (1024**3)
             status = "ok" if size_gb >= 2.5 else "warn"
             detail = f"{model_path.name} — {size_gb:.2f} ГБ"
-            if status == "ok":
+            if size_gb < 3.5:
                 smoke = _whisper_smoke(model_path)
                 if smoke is not None:
                     status, detail = "warn", f"{detail}; smoke-прогон: {smoke}"

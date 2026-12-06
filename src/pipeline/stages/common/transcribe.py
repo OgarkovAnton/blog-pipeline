@@ -239,8 +239,8 @@ def _seconds(*values: Any) -> float:
         if value is None:
             continue
         if isinstance(value, (int, float)) and not isinstance(value, bool):
-            # whisper offsets are milliseconds; plain seconds are usually < 3600
-            return float(value) / 1000.0 if float(value) > 3600 else float(value)
+            # whisper.cpp ``offsets`` are always milliseconds (not a heuristic)
+            return float(value) / 1000.0
         if isinstance(value, str):
             parsed = _parse_timestamp(value)
             if parsed is not None:

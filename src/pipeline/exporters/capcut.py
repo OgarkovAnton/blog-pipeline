@@ -124,11 +124,14 @@ class CapcutExporter(Exporter):
 
 
 def _draft_dir(settings: dict[str, Any]) -> Path:
+    """Explicit config wins; ``CAPCUT_DRAFT_DIR`` overrides the schema default."""
     import os
 
-    configured = settings.get("draft_dir")
+    configured = str(settings.get("draft_dir") or "").strip()
     explicit_env = os.environ.get("CAPCUT_DRAFT_DIR", "").strip()
-    return expand_path(str(configured or explicit_env or DEFAULT_DRAFT_DIR))
+    if configured and configured != DEFAULT_DRAFT_DIR:
+        return expand_path(configured)
+    return expand_path(explicit_env or configured or DEFAULT_DRAFT_DIR)
 
 
 def _import_pycapcut() -> Any:
@@ -191,7 +194,9 @@ def _build_with_pycapcut(
                                 float(segment["src_in"]), duration=_source_span(segment)
                             ),
                             speed=float(segment.get("speed", 1.0)),
-                            volume=_db_to_linear(segment.get("volume_db", 0.0)),
+                            volume=_db_to_linear(segment.get("volume_db", 0.0))
+                            if _include_source_audio(plan)
+                            else 0.0,
                         ),
                         track_name=track_name,
                     )
@@ -275,6 +280,15 @@ def _font(pycapcut: Any, name: str) -> Any:
         return getattr(font_type, candidate)
     except AttributeError:
         return getattr(font_type, "Arimo_Regular", None)
+
+
+def _include_source_audio(plan: dict[str, Any]) -> bool:
+    """Same rule as the mp4 adapter: only P0 keeps the audio embedded in video."""
+    video_tracks = [track for track in plan.get("tracks") or [] if track.get("kind") == "video"]
+    explicit = [track.get("source_audio") for track in video_tracks if "source_audio" in track]
+    if explicit:
+        return any(bool(value) for value in explicit)
+    return str((plan.get("meta") or {}).get("kind") or "edit") == "edit"
 
 
 def _missing_media(plan: dict[str, Any], ctx: StageContext) -> list[str]:

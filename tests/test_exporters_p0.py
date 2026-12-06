@@ -384,3 +384,13 @@ def test_import_keeps_plan_relative_after_relocate(tmp_path) -> None:
     save_plan(tmp_path / "plan.json", plan)
     assert load_plan(tmp_path / "plan.json")["source"]["media"] == ["inputs/a.mov"]
     assert original.startswith("/")
+
+
+def test_capcut_draft_dir_env_override(tmp_path, monkeypatch) -> None:
+    from pipeline.exporters.capcut import DEFAULT_DRAFT_DIR, _draft_dir
+
+    monkeypatch.setenv("CAPCUT_DRAFT_DIR", str(tmp_path / "env-drafts"))
+    assert _draft_dir({}) == (tmp_path / "env-drafts").resolve()
+    assert _draft_dir({"draft_dir": DEFAULT_DRAFT_DIR}) == (tmp_path / "env-drafts").resolve()
+    explicit = tmp_path / "explicit"
+    assert _draft_dir({"draft_dir": str(explicit)}) == explicit

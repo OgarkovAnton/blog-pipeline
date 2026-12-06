@@ -303,3 +303,10 @@ def test_transitions_none_is_noop(tmp_path) -> None:
     plan = load_plan(run.root / "edit" / "edit_plan.json")
     assert report.metrics["count"] == 0
     assert plan["tracks"][0]["segments"][0]["transitions"] == []
+
+
+def test_duplicate_pick_uses_configured_similarity_threshold() -> None:
+    from pipeline.stages.edit.duplicate_pick import _similar_text
+
+    assert _similar_text("привет мир", "привет мир", 0.99)
+    assert not _similar_text("привет мир", "совсем другое", 0.6)

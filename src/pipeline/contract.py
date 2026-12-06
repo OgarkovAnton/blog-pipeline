@@ -217,11 +217,19 @@ class StageContext:
     # -- services ------------------------------------------------------
 
     def llm(self) -> Any:
-        """Lazy DeepSeek client with cache, budget and offline degradation."""
-        if self._llm_client is None:
-            from pipeline.llm import DeepSeekClient
+        """DeepSeek client with cache, budget and offline degradation.
 
-            self._llm_client = DeepSeekClient.from_context(self)
+        The runner creates one client per run, so ``llm.max_calls_per_run`` is a
+        run-wide budget rather than a per-stage one.
+        """
+        if self._llm_client is None:
+            shared = getattr(self.run, "llm_client", None)
+            if shared is not None:
+                self._llm_client = shared
+            else:
+                from pipeline.llm import DeepSeekClient
+
+                self._llm_client = DeepSeekClient.from_context(self)
             if not self._llm_client.available:
                 self.warn(
                     "LLM недоступен — этап работает на детерминированных правилах "

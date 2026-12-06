@@ -99,6 +99,11 @@ class BeatMap(Stage):
         confidence = float(data.get("confidence") or 0.0)
         sections = data.get("sections") or []
         low_confidence = _low_confidence(sections, confidence, duration, min_confidence)
+        if low_confidence and confidence >= min_confidence:
+            # Do not claim high confidence for intervals we just flagged as low.
+            flagged = sum(max(0.0, end - start) for start, end in low_confidence)
+            if duration > 0 and flagged >= duration * 0.5:
+                confidence = round(confidence * (1.0 - flagged / duration), 3)
         if confidence < 0.05:
             warnings.append("в миксе почти нет ритмических событий — сетка битов условная")
         if low_confidence:

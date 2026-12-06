@@ -100,7 +100,7 @@ class TimelineBuildClip(Stage):
                 "config_sha256": getattr(ctx.config, "sha256", "") or "",
                 "bpm": beats.get("bpm"),
                 "beat_engine": beats.get("engine"),
-                "cuts": len(segments),
+                "cuts": len(segments) - 1,
                 "shots_used": sorted({segment["src"] for segment in segments}),
                 "clip_duration_sec": round(duration, 3),
             },

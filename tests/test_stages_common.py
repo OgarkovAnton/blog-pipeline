@@ -460,3 +460,19 @@ def test_eye_line_with_custom_detector(tmp_path: Path, media_file: Path, monkeyp
     assert cut["shift_percent"] == 0.0
     assert cut["risky"] is False
     assert report.metrics["cuts"] == 1
+
+
+def test_whisper_offsets_are_milliseconds() -> None:
+    from pipeline.stages.common.transcribe import _seconds
+
+    assert _seconds(500) == pytest.approx(0.5)
+    assert _seconds(1200) == pytest.approx(1.2)
+    assert _seconds("00:00:01.250") == pytest.approx(1.25)
+
+
+def test_captions_and_exports_depend_on_the_plan() -> None:
+    from pipeline.stages.common.captions import Captions
+    from pipeline.stages.export_mp4 import ExportMp4
+
+    assert "timeline_build" in Captions.requires and "compose" in Captions.requires
+    assert "timeline_build" in ExportMp4.requires and "compose" in ExportMp4.requires

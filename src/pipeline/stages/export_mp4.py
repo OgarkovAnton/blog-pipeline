@@ -13,6 +13,7 @@ class ExportMp4(Stage):
     name = "export_mp4"
     kind = None
     version = "1"
+    requires = ("timeline_build", "compose")
 
     def run(self, ctx: StageContext) -> StageReport:
         if not ctx.plan_path().is_file():

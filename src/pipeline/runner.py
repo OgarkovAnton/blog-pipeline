@@ -59,7 +59,16 @@ def run_pipeline(
     load_stages()
     stage_classes = _resolve_stage_classes(stage_names, config.kind)
 
-    run = _prepare_run(config, fresh=fresh)
+    run = _prepare_run(config, fresh=fresh, echo=echo)
+    if not hasattr(run, "llm_client"):
+        from pipeline.llm import DeepSeekClient
+
+        run.llm_client = DeepSeekClient(
+            config.llm,
+            run.path(".cache", "llm"),
+            log=echo,
+            warn=run.add_warning,
+        )
     for warning in getattr(config, "warnings", []) or []:
         run.add_warning(f"config: {warning}")
     if run.inputs == []:
@@ -185,13 +194,13 @@ def _resolve_stage_classes(stage_names: list[str], kind: str) -> dict[str, type[
     return classes
 
 
-def _prepare_run(config: Any, *, fresh: bool) -> RunDir:
+def _prepare_run(config: Any, *, fresh: bool, echo: Echo) -> RunDir:
     if not fresh:
         existing = RunDir.find_latest(config.work_dir, config.sha256, config.kind)
         if existing is not None and _inputs_match(existing, config.inputs):
             return existing
         if existing is not None:
-            print(
+            echo(
                 "набор входов изменился — создаю новый каталог прогона "
                 f"(предыдущий: {existing.run_id})"
             )
