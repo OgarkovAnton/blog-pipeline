@@ -86,8 +86,9 @@ llm:
 export:
   target: mp4
 clip:
-  captions:
-    enabled: false        # синтетические тоны: лирику/речь не проверяем
+  clip:
+    captions:
+      enabled: false      # синтетические тоны: лирику/речь не проверяем
 YAML
 
 # --- P2: script + portrait + background -------------------------------------

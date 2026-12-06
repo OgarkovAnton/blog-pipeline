@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import math
 import shutil
@@ -698,3 +699,36 @@ def test_speed_ramp_enabled_respects_material_and_slots(tmp_path) -> None:
     assert first["speed"] == pytest.approx(1.1, abs=0.01)  # downbeat: pushed forward
     assert second["speed"] == pytest.approx(0.9, abs=0.01)  # off-downbeat: slowed down
     assert timeline_duration(plan) == pytest.approx(2.0, abs=0.01)
+
+
+@pytest.mark.skipif(importlib.util.find_spec("librosa") is None, reason="librosa не установлена")
+def test_librosa_beat_analysis(tmp_path: Path) -> None:
+    """librosa path: click track at 120 BPM → BPM within 5% and beats present."""
+    import subprocess
+
+    from pipeline.stages.clip.beat_map import _analyze_librosa
+
+    click = tmp_path / "click.wav"
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=1000:duration=6",
+            "-af",
+            "volume='if(lt(mod(t,0.5),0.06),1,0.02)':eval=frame",
+            "-ar",
+            "48000",
+            str(click),
+        ],
+        check=True,
+    )
+    data = _analyze_librosa(click)
+    assert abs(float(data["bpm"]) - 120.0) <= 6.0
+    assert len(data["beats"]) >= 8
+    assert data["confidence"] > 0.0

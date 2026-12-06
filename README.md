@@ -90,6 +90,26 @@ scripts/demo_pipeline.sh /tmp/demo --kind edit   # только один пай�
 `CAPCUT_DRAFT_DIR`: сам draft обязан лежать в каталоге CapCut (вне `work/<run>/`),
 а указатель остаётся внутри прогона (`docs/specs/capcut-editing.md` §6).
 
+### Локальные движки и модели
+
+Всё работает локально; `pipeline doctor` показывает статус каждого компонента.
+
+| Компонент | Где лежит | Этапы |
+|---|---|---|
+| whisper.cpp `ggml-large-v3` (~2.9 ГБ) | `~/.cache/whisper/ggml-large-v3.bin` (`MAKEMYCLIP_WHISPER_MODEL`) | `transcribe`, `captions` |
+| mediapipe 1.x + `blaze_face_short_range.tflite` | `.venv`, `~/.local/share/mediapipe/` (`MEDIAPIPE_FACE_MODEL`) | `eye_line` |
+| opencv (`cv2`) | `.venv` | `eye_line` (fallback Haar), `shot_select` |
+| librosa, soundfile | `.venv` | `beat_map`, `audio_analyze` |
+| scenedetect | `.venv` | `shot_select` |
+| pycapcut 0.0.4, draftseam | `.venv` | `export_capcut`, fallback |
+| Piper + голос `ru_RU-irina-medium` | `/opt/homebrew/bin/piper`, `~/.local/share/piper/` (`TTS_ENGINE=piper`, `TTS_VOICE_PATH`) | `tts` |
+| ffmpeg/ffprobe 9.1, `whisper-cli`, `clip` | `/opt/homebrew/bin` | все этапы |
+
+Установка (пример): `.venv/bin/pip install mediapipe librosa soundfile "scenedetect[opencv]" piper-tts`,
+модель лица — `blaze_face_short_range.tflite` из mediapipe-models, голос Piper — из
+`rhasspy/piper-voices` (`ru/ru_RU/irina/medium`). Lip-sync-модель (`LIPSYNC_MODEL`) пока не
+установлена: этап `lipsync` собирает статичный портрет с предупреждением.
+
 ### Тесты и линтеры
 
 ```bash

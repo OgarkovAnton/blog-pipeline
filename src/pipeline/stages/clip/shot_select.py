@@ -182,7 +182,10 @@ def _scenes_scenedetect(path: Path) -> list[float]:
     from scenedetect import ContentDetector, detect
 
     scenes = detect(str(path), ContentDetector())
-    return [float(start.get_seconds()) for start, _ in scenes[1:]]
+    return [
+        float(start.seconds if hasattr(start, "seconds") else start.get_seconds())
+        for start, _ in scenes[1:]
+    ]
 
 
 def _scenes_ffmpeg(path: Path) -> list[float]:

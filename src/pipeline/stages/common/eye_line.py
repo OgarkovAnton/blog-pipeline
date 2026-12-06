@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata
+import os
 import statistics
 from pathlib import Path
 from typing import Any
@@ -289,20 +290,54 @@ def _duration(video: Path) -> float:
 
 # -- optional detectors ------------------------------------------------------
 
+FACE_MODEL_ENV = "MEDIAPIPE_FACE_MODEL"
+FACE_MODEL_DEFAULT = "~/.local/share/mediapipe/blaze_face_short_range.tflite"
+
+
+def _tasks_model_path() -> Path:
+    value = os.environ.get(FACE_MODEL_ENV, "").strip() or FACE_MODEL_DEFAULT
+    return Path(os.path.expanduser(os.path.expandvars(value)))
+
+
+def _make_tasks_detector() -> Any:
+    """Build a mediapipe Tasks FaceDetector (mediapipe >= 1.0)."""
+    model_path = _tasks_model_path()
+    if not model_path.is_file():
+        return None
+    try:
+        from mediapipe.tasks import python as mp_python
+        from mediapipe.tasks.python import vision
+
+        options = vision.FaceDetectorOptions(
+            base_options=mp_python.BaseOptions(model_asset_path=str(model_path)),
+            min_detection_confidence=0.5,
+        )
+        return vision.FaceDetector.create_from_options(options)
+    except Exception:  # noqa: BLE001 - optional engine: fall back to Haar
+        return None
+
 
 class _Detector:
     def __init__(self, method: str, cv2: Any, mediapipe: Any = None) -> None:
         self.method = method
         self.version = _version("mediapipe" if method == "mediapipe" else "opencv-python")
         self._cv2 = cv2
+        self._mediapipe = mediapipe
         self._face_detection = None
+        self._tasks_detector = None
         if mediapipe is not None:
-            try:
-                self._face_detection = mediapipe.solutions.face_detection.FaceDetection(
-                    model_selection=1, min_detection_confidence=0.5
-                )
-            except Exception:  # noqa: BLE001 - optional engine: fall back below
-                self._face_detection = None
+            solutions = getattr(mediapipe, "solutions", None)
+            if solutions is not None:
+                try:
+                    self._face_detection = solutions.face_detection.FaceDetection(
+                        model_selection=1, min_detection_confidence=0.5
+                    )
+                except Exception:  # noqa: BLE001 - optional engine: fall back below
+                    self._face_detection = None
+            else:
+                self._tasks_detector = _make_tasks_detector()
+                if self._tasks_detector is None:
+                    self.method = "opencv_haar"
         self._cascade = None
 
     def detect(self, path: Path) -> list[float]:
@@ -315,6 +350,8 @@ class _Detector:
                 return []
             if self._face_detection is not None:
                 return self._detect_mediapipe(image, width)
+            if self._tasks_detector is not None:
+                return self._detect_tasks(image, width)
             return self._detect_haar(image, width)
         except Exception:  # noqa: BLE001 - optional engine: a bad frame is not fatal
             return []
@@ -326,6 +363,22 @@ class _Detector:
         for detection in result.detections or []:
             box = detection.location_data.relative_bounding_box
             centers.append(float(box.xmin + box.width / 2))
+        return centers
+
+    def _detect_tasks(self, image: Any, width: int) -> list[float]:
+        """mediapipe >= 1.0 Tasks API: FaceDetector + blaze_face model."""
+        import numpy as np
+
+        mediapipe = self._mediapipe
+        rgb = self._cv2.cvtColor(image, self._cv2.COLOR_BGR2RGB)
+        mp_image = mediapipe.Image(
+            image_format=mediapipe.ImageFormat.SRGB, data=np.ascontiguousarray(rgb)
+        )
+        result = self._tasks_detector.detect(mp_image)
+        centers: list[float] = []
+        for detection in result.detections or []:
+            box = detection.bounding_box
+            centers.append((float(box.origin_x) + float(box.width) / 2) / width)
         return centers
 
     def _detect_haar(self, image: Any, width: int) -> list[float]:
@@ -346,8 +399,11 @@ def _build_detector() -> _Detector | None:
         mediapipe = importlib.import_module("mediapipe")
     except Exception:  # noqa: BLE001 - optional dependency
         mediapipe = None
-    if mediapipe is not None and hasattr(mediapipe, "solutions"):
-        return _Detector("mediapipe", cv2, mediapipe)
+    if mediapipe is not None:
+        if hasattr(mediapipe, "solutions") or _tasks_model_path().is_file():
+            detector = _Detector("mediapipe", cv2, mediapipe)
+            if detector.method == "mediapipe":
+                return detector
     return _Detector("opencv_haar", cv2)
 
 

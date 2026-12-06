@@ -478,7 +478,7 @@ def _regularity_confidence(intervals: list[float]) -> float:
 
 
 def _local_peak(values: list[float], index: int, radius: int = 3) -> float:
-    if not values or index < 0 or index >= len(values):
+    if values is None or len(values) == 0 or index < 0 or index >= len(values):
         return 0.0
     start = max(0, index - radius)
     end = min(len(values), index + radius + 1)

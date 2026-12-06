@@ -158,7 +158,16 @@ def _piper_voice(voice: str) -> tuple[Path, Path] | None:
     if not model_path.is_file():
         return None
     config_env = os.environ.get("TTS_VOICE_CONFIG", "").strip()
-    config_path = expand_path(config_env) if config_env else model_path.with_suffix(".json")
+    if config_env:
+        config_path = expand_path(config_env)
+    else:
+        # piper voices ship as ``voice.onnx`` + ``voice.onnx.json``; older
+        # distributions used ``voice.json`` next to the model.
+        candidates = [
+            model_path.with_name(model_path.name + ".json"),
+            model_path.with_suffix(".json"),
+        ]
+        config_path = next((path for path in candidates if path.is_file()), candidates[0])
     if not config_path.is_file():
         return None
     return model_path, config_path
@@ -225,8 +234,11 @@ def _synthesize_piper(
             str(part_path),
         ]
         if abs(speed - 1.0) > 1e-3:
-            # Classic piper stores the duration multiplier as ``--length_scale``.
-            argv.extend(["--length_scale", f"{length_scale:.4f}"])
+            # piper-tts (pip) spells the duration multiplier ``--length-scale``.
+            argv.extend(["--length-scale", f"{length_scale:.4f}"])
+        # VITS sampling is stochastic by default; zero noise keeps reruns
+        # byte-identical (shared.md §5: same input must not change artifacts).
+        argv.extend(["--noise-scale", "0.0", "--noise-w-scale", "0.0"])
         run_cmd(argv, stdin_text=text + "\n", log=ctx.log)
         if not part_path.is_file() or part_path.stat().st_size == 0:
             raise StageError(f"piper не создал аудио для предложения {index}")
