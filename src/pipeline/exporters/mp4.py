@@ -9,7 +9,11 @@ The neutral plan is rendered with one ffmpeg filter graph:
   ``source_audio: false``;
 - speed from the plan is applied on both video (``setpts``) and audio
   (``atempo``); ``volume_db`` is honoured on audio and video segments, which is
-  how ``normalize`` carries its gain into the render.
+  how ``normalize`` carries its gain into the render;
+- the mixed program audio passes through ``loudnorm`` to the plan's
+  ``audio.target_lufs`` / ``true_peak_dbtp`` thresholds, so the rendered file hits
+  both the loudness and the peak target (a static gain alone cannot when peaks
+  are close).
 
 Transitions and burned captions are out of scope for this adapter (reported as
 warnings); CapCut/FCPXML keep them editable.
@@ -110,6 +114,22 @@ class Mp4Exporter(Exporter):
                     + f"amix=inputs={len(audio_labels)}:normalize=0,alimiter=limit=0.95[aout]"
                 )
 
+        audio_targets = plan.get("audio") or {}
+        if audio_labels:
+            target_lufs = float(audio_targets.get("target_lufs", -14.0))
+            # 0.5 dB safety margin: loudnorm's measured TP lands a hair above the
+            # requested ceiling, and the spec requires TP <= target.
+            target_peak = float(audio_targets.get("true_peak_dbtp", -1.0)) - 0.5
+            # Trim the loudnorm tail padding so audio length matches the timeline.
+            timeline_end = timeline_duration(plan)
+            audio_filters.append(
+                f"[aout]loudnorm=I={target_lufs:g}:TP={target_peak:g}:LRA=11,"
+                f"atrim=end={timeline_end:.6f},asetpts=PTS-STARTPTS[aout_norm]"
+            )
+            audio_output = "[aout_norm]"
+        else:
+            audio_output = "[aout]"
+
         output_name = str(options.get("name") or _default_name(ctx.kind))
         output_path = ctx.ensure_dir("export") / output_name
 
@@ -118,6 +138,7 @@ class Mp4Exporter(Exporter):
             video_filters + audio_filters,
             output_path,
             with_audio=bool(audio_labels),
+            audio_output=audio_output,
         )
         try:
             run_cmd(command, log=ctx.log)
@@ -125,7 +146,9 @@ class Mp4Exporter(Exporter):
             if not audio_labels:
                 raise
             ctx.warn("mp4: не удалось свести аудио, рендерю видео без звука")
-            command = _build_command(input_paths, video_filters, output_path, with_audio=False)
+            command = _build_command(
+                input_paths, video_filters, output_path, with_audio=False, audio_output="[aout]"
+            )
             run_cmd(command, log=ctx.log)
             audio_labels = []
 
@@ -207,13 +230,14 @@ def _build_command(
     output_path: Any,
     *,
     with_audio: bool,
+    audio_output: str = "[aout]",
 ) -> list[str]:
     command = ["ffmpeg", "-y", "-hide_banner", "-loglevel", "error"]
     for path in input_paths:
         command.extend(["-i", str(path)])
     command.extend(["-filter_complex", ";".join(filters), "-map", "[vout]"])
     if with_audio:
-        command.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-ar", "48000"])
+        command.extend(["-map", audio_output, "-c:a", "aac", "-b:a", "192k", "-ar", "48000"])
     else:
         command.append("-an")
     command.extend(
